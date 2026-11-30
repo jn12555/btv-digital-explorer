@@ -1,0 +1,1257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Village generated in the browser</title>
+<style>
+  :root { --bg: #0f1214; --ink: #f2efe8; --mute: #a9b0b4; --panel: rgba(16, 19, 22, .78); }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  body::before, body::after { content: ''; position: fixed; left: 0; right: 0; pointer-events: none; z-index: 1; }
+  body::before { top: 0; height: 110px; background: linear-gradient(rgba(8,10,12,.5), rgba(8,10,12,0)); }
+  body::after { bottom: 0; height: 70px; background: linear-gradient(rgba(8,10,12,0), rgba(8,10,12,.45)); }
+  html.framed #top { right: 62px; }   /* inside the Explorer, the close button sits at the top right */
+  .bar { position: absolute; left: 12px; right: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; pointer-events: none; z-index: 2; }
+  .bar > * { pointer-events: auto; }
+  #top { top: 12px; } #bottom { bottom: 10px; flex-direction: column; align-items: stretch; gap: 6px; }
+  h1 { font-size: 16px; margin: 0 8px 0 0; font-weight: 650; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  h1 small { display: block; font-weight: 400; color: #c9d0d4; font-size: 12px; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
+  .note { background: var(--chip); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font-size: 12px; color: var(--mute); backdrop-filter: blur(6px); }
+  .note b { color: var(--fg); font-weight: 600; }
+  .mach { margin-top: 3px; font-size: 11.5px; color: var(--mute); }
+  .credit { font-size: 11px; color: var(--mute); text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.7); min-width: 0; overflow-wrap: anywhere; }
+  button:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+  @media (max-width: 560px) { h1 { width: 100%; } }
+  @media (max-width: 560px), (max-height: 500px) { .note { font-size: 11px; cursor: pointer; padding: 5px 9px; } .note:not(.open) .more, .note:not(.open) .mach { display: none; } .note:not(.open)::after { content: ' …'; }
+    #bottom:not(.open) .credit { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; } }   /* phones: the credit keeps one line (OpenStreetMap first), the whole of it with the note */
+  #lost { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; background: #0e1113; color: #e3e7ea; font-size: 15px; line-height: 1.5; z-index: 20; }
+  #hud { position: fixed; right: 12px; bottom: 90px; max-width: min(460px, calc(100vw - 32px)); background: var(--panel); border-radius: 10px; padding: 12px 14px; backdrop-filter: blur(6px); }
+  #hud h1 { font-size: 16px; margin: 0 0 2px; font-weight: 600; }
+  #hud .sub { color: var(--mute); margin-bottom: 8px; }
+  #hud dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-variant-numeric: tabular-nums; }
+  #hud dt { color: var(--mute); }
+  #hud dd { margin: 0; }
+  #note { color: var(--mute); font-size: 12px; }   /* in the bottom bar's flow, above the credit (21 Nov 2026: it was pinned over the credit) */
+  #note b { color: var(--ink); font-weight: 600; }
+  #load { position: fixed; inset: 0; display: grid; place-items: center; color: var(--mute); padding: 24px; text-align: center; }
+  #loadMore { margin-top: 10px; font-size: 12px; max-width: 460px; color: var(--mute); }
+  #loadMore.on { color: #e3e7ea; }
+  :root { --fg: var(--ink); --chip: rgba(16,19,22,.72); --line: rgba(255,255,255,.18); --acc: #8fc1f0; }
+  button { font: inherit; color: var(--fg); background: transparent; border: 0; padding: 6px 12px; cursor: pointer; min-height: 32px; }
+  button[aria-pressed="true"] { background: rgba(255,255,255,.16); }
+  .grp { display: inline-flex; background: var(--chip); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  #pois { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .poi { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 0; min-height: 0; background: none; border: 0; color: var(--fg); cursor: pointer; white-space: nowrap; }
+  .poi span { font-size: 12px; background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; backdrop-filter: blur(4px); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .poi i { width: 1px; height: 14px; background: rgba(255,255,255,.55); }
+  .poi i::after { content: ""; display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--k, var(--acc)); transform: translate(-3px, 12px); }
+  .poi.minor span { font-size: 11px; color: var(--mute); }
+  .poi.sel span { border-color: var(--acc); color: #fff; }
+  #panel { position: absolute; right: 12px; top: 60px; width: min(340px, calc(100vw - 24px)); background: rgba(14,17,19,.86); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; backdrop-filter: blur(8px); font-size: 13px; }
+  #panel[hidden] { display: none; }
+  #panel .k { color: var(--mute); font-size: 12px; text-transform: none; }
+  #panel h2 { font-size: 15px; margin: 2px 0 6px; font-weight: 650; }
+  #panel .on { color: var(--mute); font-size: 12px; margin: -4px 0 6px; }
+  #panel p { margin: 4px 0; color: #cfd5da; }
+  #panel .pr { display: block; width: 100%; text-align: start; border: 1px solid var(--line); border-left: 4px solid var(--g, #888); border-radius: 8px; padding: 6px 9px; margin-top: 6px; background: rgba(255,255,255,.04); min-height: 0; }
+  #panel .pr small { display: block; color: var(--mute); font-size: 11px; }
+  #panel .nav { display: flex; gap: 6px; justify-content: space-between; margin-top: 10px; align-items: center; }
+  #panel .nav button { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; min-height: 28px; }
+  #panel .x { position: absolute; top: 6px; inset-inline-end: 6px; padding: 2px 8px; min-height: 0; color: var(--mute); }
+  #panel .src { font-size: 11px; color: var(--mute); margin-top: 8px; }
+  #panel .wd { color: var(--mute); font-size: 12px; margin: -2px 0 6px; }
+  #panel .wk { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  #panel .wk p { margin: 0 0 4px; }
+  #panel .wk small { color: var(--mute); font-size: 11px; display: block; }
+  #panel .wk a { color: var(--acc); }
+  #panel { max-height: calc(100% - 140px); overflow-y: auto; overscroll-behavior: contain; }
+  @media (max-width: 560px) { #panel { top: auto; bottom: 78px; right: 8px; left: 8px; width: auto; max-height: calc(100% - 200px); } .poi.minor { display: none; } }
+  @media (max-height: 500px) { #panel { top: 58px; max-height: calc(100% - 156px); } }   /* phones held sideways: the limit counts the panel's own padding, so a long Wikipedia text stops above the bottom bar (22 Nov 2026) */
+</style>
+<!-- the import map comes before every modulepreload (19 Nov 2026): a preload served from the cache, as on the second 3D view of a visit,
+     starts module loading before a later import map is read, so the map was ignored and "three" could not be resolved (black screen) -->
+<script>try { if (window.top !== window) document.documentElement.classList.add('framed'); } catch (_) { document.documentElement.classList.add('framed'); }</script>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js", "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js", "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }</script>
+<!-- faster start on slow connections (16 Nov 2026, measured over a roaming hotspot): every three.js module is requested at once instead of in two
+     waves, and the village data starts downloading before the modules have arrived; online the encrypted copy is fetched directly -->
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/objects/SkyMesh.js" crossorigin>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/tsl/display/GTAONode.js" crossorigin>
+<script>window.m3dPre = (() => { const s = (new URLSearchParams(location.search).get('m') || 'asuka').replace(/[^a-z0-9-]/g, ''), gh = /\.github\.io$/.test(location.hostname);
+  const f = n => fetch(gh ? '/btv-explorer-models/' + n + '.enc' : n).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  return { gh, files: { [s + '.proc.json']: f(s + '.proc.json'), [s + '.pois.json']: f(s + '.pois.json') } }; })();</script>
+</head>
+<body>
+<div id="load"><div><span id="loadTxt">…</span><div id="loadMore"></div></div></div>
+<script>
+// what the view is doing, and why it stops, in plain words (21 Nov 2026, Jost: the 3D view 'still does not work' on an Android phone):
+// this classic script runs even when the 3D modules cannot load, so a phone shows the step and the error instead of a black screen
+(() => {
+  const L = { en: { lib: 'Loading the 3D tools…', fail: 'The 3D view could not start.', nogl: 'This browser cannot show 3D graphics here (WebGL is off or unavailable). Try another browser, or turn on hardware acceleration in its settings.', slow: 'This is taking longer than usual.', hint: 'A screenshot of this screen helps find the cause.' },
+    fr: { lib: 'Chargement des outils 3D…', fail: 'La vue 3D n’a pas pu démarrer.', nogl: 'Ce navigateur ne peut pas afficher de graphismes 3D ici (WebGL est désactivé ou indisponible). Essayez un autre navigateur ou activez l’accélération matérielle dans ses réglages.', slow: 'Le chargement prend plus de temps que d’habitude.', hint: 'Une capture de cet écran aide à trouver la cause.' },
+    es: { lib: 'Cargando las herramientas 3D…', fail: 'La vista 3D no pudo iniciarse.', nogl: 'Este navegador no puede mostrar gráficos 3D aquí (WebGL está desactivado o no disponible). Pruebe otro navegador o active la aceleración por hardware en su configuración.', slow: 'Está tardando más de lo habitual.', hint: 'Una captura de esta pantalla ayuda a encontrar la causa.' },
+    ar: { lib: 'جارٍ تحميل أدوات العرض ثلاثي الأبعاد…', fail: 'تعذّر تشغيل العرض ثلاثي الأبعاد.', nogl: 'لا يستطيع هذا المتصفح عرض رسومات ثلاثية الأبعاد هنا (WebGL معطّل أو غير متاح). جرّب متصفحًا آخر أو فعّل تسريع العتاد في إعداداته.', slow: 'يستغرق التحميل وقتًا أطول من المعتاد.', hint: 'تساعد لقطة شاشة لهذه الرسالة على معرفة السبب.' } };
+  const lg = new URLSearchParams(location.search).get('lang'), S = L[lg] || L.en, txt = document.getElementById('loadTxt'), more = document.getElementById('loadMore');
+  txt.textContent = S.lib;
+  const show = (head, detail) => { const ld = document.getElementById('load'); if (!ld) return; txt.textContent = head; more.textContent = (detail ? detail + ' · ' : '') + S.hint; more.className = 'on'; window.m3dFailed = true; };
+  let gl = null; try { const c = document.createElement('canvas'); gl = c.getContext('webgl2') || c.getContext('webgl'); } catch (_) {}
+  if (!gl) show(S.nogl, '');
+  // the first clear message stays (no WebGL, no village file); a module that fails to load names the library host
+  addEventListener('error', e => { if (!document.getElementById('load') || window.m3dFailed) return; const t = e.target, mod = t && ((t.tagName === 'SCRIPT' && t.type === 'module') || (t.tagName === 'LINK' && t.rel === 'modulepreload'));
+    show(S.fail, mod ? 'the 3D library could not be downloaded (cdn.jsdelivr.net)' : (e.message || (t && t.src ? 'could not load ' + t.src.split('/').slice(-2).join('/') : 'error')) + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); }, true);
+  addEventListener('unhandledrejection', e => { if (document.getElementById('load') && !window.m3dFailed) show(S.fail, String((e.reason && (e.reason.message || e.reason)) || 'error').slice(0, 200)); });
+  setTimeout(() => { if (document.getElementById('load') && !window.m3dFailed) { more.textContent = S.slow + ' (' + txt.textContent + ') ' + S.hint; more.className = 'on'; } }, 30000);
+})();
+</script>
+<div class="bar" id="top">
+  <h1 id="title"></h1>
+  <div class="grp" role="group" id="moods"></div>
+  <div class="grp"><button id="resetBtn"></button></div>
+  <div class="grp" id="poiGrp" hidden><button id="poiBtn" aria-pressed="true"></button><button id="tourBtn" hidden></button></div>
+</div>
+<div id="hud" hidden><div class="sub" id="sub"></div><dl id="stats"></dl></div>
+<div id="pois" aria-hidden="false"></div>
+<div id="panel" role="region" aria-live="polite" hidden></div>
+<div class="bar" id="bottom"><div class="note" id="note"></div><div class="credit" id="credit"></div></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
+import * as TSL from 'three/tsl';
+import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+
+const q = new URLSearchParams(location.search), slug = (q.get('m') || 'asuka').replace(/[^a-z0-9-]/g, '');
+// interface strings (drafts in French, Spanish and Arabic, like the Explorer's other translations)
+const STR = {
+  en: { lost: 'The 3D view stopped because this device ran short of graphics memory. Close other tabs or apps and open it again.', load: 'Generating the village…', missing: 'No 3D view for this BTV yet.', golden: 'Golden hour', day: 'Day', dusk: 'Dusk', night: 'Night', reset: 'Reset view', pilot: '3D view · pilot',
+        machine: '{0} of the {1} buildings shown ({2}%) were traced automatically from satellite imagery ({3} open building data), where OpenStreetMap has none.', note: '<b>Illustrative model, generated in your browser.</b> Layout, streets, woods, fields and terrain come from open data; every house, roof and tree is generated by rules. Drag to turn, scroll or pinch to zoom.' },
+  fr: { lost: 'La vue 3D s’est arrêtée : la mémoire graphique de cet appareil ne suffit pas. Fermez d’autres onglets ou applications et rouvrez-la.', load: 'Génération du village…', missing: 'Pas encore de vue 3D pour ce BTV.', golden: 'Heure dorée', day: 'Jour', dusk: 'Crépuscule', night: 'Nuit', reset: 'Réinitialiser la vue', pilot: 'Vue 3D · pilote',
+        machine: '{0} des {1} bâtiments affichés ({2} %) ont été tracés automatiquement à partir d’images satellitaires (données ouvertes de {3} sur les bâtiments), là où OpenStreetMap n’en a pas.', note: '<b>Modèle illustratif, généré dans votre navigateur.</b> Le plan, les rues, les bois, les champs et le relief proviennent de données ouvertes ; chaque maison, toit et arbre est généré par des règles. Faites glisser pour tourner, utilisez la molette ou pincez pour zoomer.' },
+  es: { lost: 'La vista 3D se ha detenido porque este dispositivo se quedó sin memoria gráfica. Cierre otras pestañas o aplicaciones y vuelva a abrirla.', load: 'Generando el pueblo…', missing: 'Todavía no hay vista 3D para este BTV.', golden: 'Hora dorada', day: 'Día', dusk: 'Atardecer', night: 'Noche', reset: 'Restablecer vista', pilot: 'Vista 3D · piloto',
+        machine: '{0} de los {1} edificios mostrados ({2} %) se trazaron automáticamente a partir de imágenes satelitales (datos abiertos de edificios de {3}), donde OpenStreetMap no tiene ninguno.', note: '<b>Modelo ilustrativo, generado en su navegador.</b> El trazado, las calles, los bosques, los campos y el relieve proceden de datos abiertos; cada casa, tejado y árbol se genera mediante reglas. Arrastre para girar; use la rueda o pellizque para acercar.' },
+  ar: { lost: 'توقف العرض ثلاثي الأبعاد لأن ذاكرة الرسوميات في هذا الجهاز لم تعد كافية. أغلق علامات التبويب أو التطبيقات الأخرى ثم افتحه مجددًا.', load: 'جارٍ إنشاء القرية…', missing: 'لا يوجد عرض ثلاثي الأبعاد لهذه القرية بعد.', golden: 'الساعة الذهبية', day: 'نهار', dusk: 'غسق', night: 'ليل', reset: 'إعادة ضبط العرض', pilot: 'عرض ثلاثي الأبعاد · تجريبي',
+        machine: '{0} من أصل {1} مبنى معروض ({2}%) رُسمت تلقائياً من صور الأقمار الصناعية (بيانات {3} المفتوحة عن المباني)، حيث لا يتضمن OpenStreetMap أي مبنى.', note: '<b>نموذج توضيحي يُنشأ في متصفحك.</b> المخطط والشوارع والغابات والحقول والتضاريس مأخوذة من بيانات مفتوحة؛ أما كل منزل وسقف وشجرة فيُنشأ وفق قواعد. اسحب للتدوير، واستخدم العجلة أو الضم للتكبير.' },
+};
+const T = STR[STR[q.get('lang')] ? q.get('lang') : 'en'];
+document.documentElement.lang = STR[q.get('lang')] ? q.get('lang') : 'en'; if (q.get('lang') === 'ar') document.documentElement.dir = 'rtl';
+if (!window.m3dFailed) document.getElementById('loadTxt').textContent = T.load;   // a message already shown (no WebGL) stays
+// generation in short steps (21 Nov 2026, Jost: 'double check stability of browser while village is generated'): the village was built in
+// one task of 3-15 s on a phone, so the page (and the Explorer around it) could not react; now it pauses every ~40 ms of work, shows
+// how far it is, and a closed view stops. The order of the work, and so the seeded village, is unchanged.
+let LASTY = performance.now();
+const busy = () => performance.now() - LASTY > 40;
+const STAGES = [];   // development only (?debug): how long each step ran without a pause
+async function breathe(pct) { if (q.has('debug')) STAGES.push([pct, Math.round(performance.now() - LASTY)]); const t = document.getElementById('loadTxt'); if (t && !window.m3dFailed && pct != null) t.textContent = T.load + ' ' + Math.min(99, Math.round(pct)) + '%'; await new Promise(r => setTimeout(r, 0)); LASTY = performance.now(); }
+async function m3dGet(name, type) {   // plain file locally; online the encrypted copy, opened with the key the password page left for this tab (as viewer.html)
+  const P = window.m3dPre || {}, early = P.files && P.files[name] ? await P.files[name] : null;   // started in the page head
+  if (early && !P.gh) { const t = new TextDecoder().decode(early); return type === 'json' ? JSON.parse(t) : early; }
+  if (!early && !P.gh) { const r = await fetch(name).catch(() => null); if (r && r.ok) return type === 'json' ? r.json() : r.arrayBuffer(); }
+  const k = sessionStorage.getItem('btv-m3d'); if (!k) throw new Error('locked');
+  const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(k), c => c.charCodeAt(0)), 'AES-GCM', false, ['decrypt']);
+  const base = /\.github\.io$/.test(location.hostname) ? '/btv-explorer-models/' : '';
+  const e = new Uint8Array(early || await (await fetch(base + name + '.enc')).arrayBuffer());
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: e.slice(0, 12) }, key, e.slice(12));
+  return type === 'json' ? JSON.parse(new TextDecoder().decode(plain)) : plain;
+}
+const t0 = performance.now();
+let D; try { D = await m3dGet(slug + '.proc.json', 'json'); } catch (e) {   // say why: no key in this tab ('locked'), no file, or a failed download
+  window.m3dFailed = true; document.getElementById('loadTxt').textContent = T.missing; const m = document.getElementById('loadMore'); m.textContent = String(e && e.message || e).slice(0, 160); m.className = 'on'; throw e; }
+const S = D.style, bytes = JSON.stringify(D).length;
+// a hero landmark's loader and file start downloading now, while the village is generated (19 Nov 2026: Siwa waited 1.6 s for them at the end)
+const LMK_PRE = D.lmk && !q.has('nolmk') ? Promise.all([import('three/addons/loaders/GLTFLoader.js'), m3dGet(D.lmk.file, 'buf')]) : null;
+if (LMK_PRE) LMK_PRE.catch(() => {});
+const tFetch = performance.now();
+
+// ---------- seeded random ----------
+let seed = D.seed >>> 0;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const pick = list => { const tot = list.reduce((a, b) => a + b[1], 0); let r = rnd() * tot; for (const [v, w] of list) { if ((r -= w) <= 0) return v; } return list[0][0]; };
+const col = c => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
+
+// ---------- terrain grids ----------
+function grid(G) { const raw = atob(G.h), a = new Uint16Array(raw.length / 2); for (let i = 0; i < a.length; i++) a[i] = raw.charCodeAt(2 * i) | raw.charCodeAt(2 * i + 1) << 8; return { ...G, a }; }
+const TN = grid(D.terrain), TH = grid(D.horizon), BASE = D.terrain.base;
+function hAt(T, x, y) {   // x east, y north, metres; bilinear
+  const s = T.size, n = T.n, fx = (x + s / 2) / s * (n - 1), fy = (s / 2 - y) / s * (n - 1);
+  const ix = Math.max(0, Math.min(n - 2, Math.floor(fx))), iy = Math.max(0, Math.min(n - 2, Math.floor(fy))), u = Math.min(1, Math.max(0, fx - ix)), v = Math.min(1, Math.max(0, fy - iy));
+  const g = (i, j) => T.a[j * n + i] / 10 + T.base - BASE;
+  return (g(ix, iy) * (1 - u) + g(ix + 1, iy) * u) * (1 - v) + (g(ix, iy + 1) * (1 - u) + g(ix + 1, iy + 1) * u) * v;
+}
+const gh = (x, y) => hAt(TN, x, y);
+
+await breathe(4);
+// ---------- scene ----------
+// phones (21 Nov 2026, Jost: 'check if the models load properly on mobile'): a lighter profile, so the view stays within a phone's graphics memory
+const PHONE = (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600) || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4) || q.has('phone');
+const renderer = new THREE.WebGPURenderer({ antialias: !PHONE, powerPreference: 'high-performance', forceWebGL: q.has('gl') }); await renderer.init(); window.m3dBackend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2'; renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.5 : 2)); renderer.setSize(innerWidth, innerHeight);
+renderer.domElement.addEventListener('webglcontextlost', e => {   // the browser took the graphics memory back: say so instead of a black screen
+  e.preventDefault(); let m = document.getElementById('lost'); if (!m) { m = document.createElement('div'); m.id = 'lost'; document.body.appendChild(m); } if (!window.m3dReleasing) m.textContent = T.lost; });
+renderer.onDeviceLost = () => { let m = document.getElementById('lost'); if (!m) { m = document.createElement('div'); m.id = 'lost'; document.body.appendChild(m); } if (!window.m3dReleasing) m.textContent = T.lost; };   // WebGPU's own loss signal
+window.m3dRelease = () => { window.m3dReleasing = true; try { renderer.setAnimationLoop(null); renderer.dispose(); renderer.forceContextLoss(); } catch (_) {} };   // the Explorer frees the graphics memory at once when the 3D view closes (21 Nov 2026)
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+document.body.prepend(renderer.domElement);
+// atmosphere: a physical sky, haze that thickens with distance (aerial perspective) and a low, warm sun
+const scene = new THREE.Scene(); const HAZE = new THREE.Color('#c3cdd2'); scene.fog = new THREE.FogExp2(HAZE, 0.00026);   // lighter haze: the views over mountain valleys (Saas-Fee) washed out at 0.00042
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 1, 30000);
+const SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 24), THREE.MathUtils.degToRad(-128));
+const sky = new SkyMesh(); sky.scale.setScalar(25000); if (sky.cloudCoverage) sky.cloudCoverage.value = 0; const su = { turbidity: sky.turbidity, rayleigh: sky.rayleigh, mieCoefficient: sky.mieCoefficient, mieDirectionalG: sky.mieDirectionalG, sunPosition: sky.sunPosition };
+su.turbidity.value = 7; su.rayleigh.value = 1.6; su.mieCoefficient.value = 0.006; su.mieDirectionalG.value = 0.86; su.sunPosition.value.copy(SUN); scene.add(sky);
+const hemi = new THREE.HemisphereLight('#cfdcea', '#4d4a36', 1.0); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#ffe2b8', 3.1); sun.position.copy(SUN).multiplyScalar(1200); sun.castShadow = true;
+sun.shadow.mapSize.set(PHONE ? 2048 : 4096, PHONE ? 2048 : 4096); Object.assign(sun.shadow.camera, { left: -700, right: 700, top: 700, bottom: -700, near: 10, far: 3000 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+scene.add(sun, sun.target);
+
+// ---------- the look on the node renderer (28 Nov 2026): textures under the house colours, leaf-card trees, sky light ----------
+const LOOK = (() => {
+  // quality level: chosen by device and connection (data saver and 2G only: browsers report 3G on ordinary Wi-Fi, 19 Oct 2026), or forced
+  const NC = navigator.connection || {}, SLOW = !!NC.saveData || /2g/.test(NC.effectiveType || '');
+  const TIER = ['light', 'standard', 'high'].includes(q.get('quality')) ? q.get('quality') : PHONE || SLOW ? 'light' : renderer.backend.isWebGPUBackend ? 'high' : 'standard';
+  const on = TIER !== 'light', hi = TIER === 'high', flag = (k, d) => q.has(k) ? q.get(k) !== '0' : d;
+  // defaults from the benchmark of 28 Nov 2026 (bench in the session scratchpad): full-resolution contact shading halved Óbidos's frame rate
+  // and alpha-to-coverage cost a third more, while bloom cost nothing measurable; so High keeps multisampling and bloom, with the
+  // contact shading at half resolution and plain alpha-tested leaves
+  const PERF = { aa: q.get('aa') || (hi ? 'msaa' : 'fxaa'), ao: q.get('ao') || 'half', bloom: flag('bloom', false), a2c: flag('a2c', false), res: q.get('tex') || (hi ? '1k' : '512') };   // bloom off: by day it caught only the bright haze and washed the distance out
+  const DIR = 'pilot_tex/' + (PERF.res === '512' ? '512/' : '');   // the 512-pixel copies keep the file names
+  const TL = new THREE.TextureLoader(), ANI = Math.min(8, renderer.getMaxAnisotropy()), LW = TSL.vec3(0.2126, 0.7152, 0.0722), LWv = [0.2126, 0.7152, 0.0722];
+  const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  function tex(n, srgb, ch = 1) { const t = TL.load(DIR + n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.channel = ch; t.anisotropy = ANI; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; }
+  function gain(n, u) {   // 1 / mean linear brightness of a colour texture: it then modulates, never darkens or lightens the house colour on average
+    const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 48, 48); const d = g.getImageData(0, 0, 48, 48).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += LWv[0] * lin(d[i]) + LWv[1] * lin(d[i + 1]) + LWv[2] * lin(d[i + 2]); u.value = 1 / Math.max(0.02, s / (d.length / 4)); }; im.src = DIR + n; }
+  const set = n => ({ d: n + '_diff_1k.jpg', n: n + '_nor_gl_1k.jpg', a: n + '_arm_1k.jpg' });
+  const WALLSET = () => set(['alpine', 'central_european', 'carpathian_rural'].includes(S.name) ? 'beige_wall_001' : TIMBER && S.name !== 'alpine' ? 'weathered_brown_planks' : 'white_plaster_02');
+  const ROOFSET = () => set(['alpine', 'central_european', 'carpathian_rural', 'patagonian_timber'].includes(S.name) ? 'roof_tiles_14' : 'clay_roof_tiles_02');
+  const STONE = set('stone_wall'), lum = (t, u) => TSL.dot(TSL.texture(t, u).rgb, LW), F = TSL.float;
+  function detailUV(B, ds) {   // detail coordinates per face: along it horizontally and up it (roofs: along the eave and up the slope)
+    const P = B.p.view(), N = B.n.view(), n = P.length / 3, out = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      const nx = N[3 * i], ny = N[3 * i + 1], nz = N[3 * i + 2], px = P[3 * i], py = P[3 * i + 1], pz = P[3 * i + 2];
+      let tx, ty, tz;
+      if (Math.abs(ny) > 0.97) { tx = 1; ty = 0; tz = 0; } else { tx = nz; ty = 0; tz = -nx; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; }
+      const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
+      out[2 * i] = (px * tx + py * ty + pz * tz) * ds; out[2 * i + 1] = (px * bx + py * by + pz * bz) * ds;
+    }
+    return out;
+  }
+  function wallLook(m) {
+    const w = WALLSET(), det = tex(w.d, true), detS = tex(STONE.d, true), dg = TSL.uniform(1), dsg = TSL.uniform(1); gain(w.d, dg); gain(STONE.d, dsg);
+    m.normalMap = tex(w.n, false); m.normalScale.set(0.7, 0.7); m.roughnessMap = tex(w.a, false); m.aoMap = tex(w.a, false); m.aoMapIntensity = 0.55; m.roughness = 1; m.userData.ds = 1 / 2.6;
+    const wt = TSL.texture(WALLTEX), vc = TSL.attribute('color', 'vec3'), u1 = TSL.uv(1), plin = TSL.step(0.75, TSL.uv().x);
+    const d = TSL.mix(lum(det, u1).mul(dg), lum(detS, u1.mul(0.7)).mul(dsg), plin);
+    m.colorNode = TSL.vec4(wt.rgb.mul(TSL.mix(TSL.vec3(1), vc, wt.a)).mul(TSL.mix(F(1), d, TSL.max(wt.a, plin).mul(0.9))), 1);   // only plaster and boards take the house colour
+  }
+  function roofMat() {
+    const r = ROOFSET(), rd = tex(r.d, true), rg = TSL.uniform(1); gain(r.d, rg);
+    const m = new THREE.MeshStandardNodeMaterial({ normalMap: tex(r.n, false), roughnessMap: tex(r.a, false), aoMap: tex(r.a, false), aoMapIntensity: 0.8, roughness: 1, side: THREE.DoubleSide }), u1 = TSL.uv(1);
+    m.colorNode = TSL.vec4(TSL.attribute('color', 'vec3').mul(TSL.mix(F(1), lum(rd, u1).mul(rg), 0.95)).mul(0.58).mul(TSL.mix(F(0.78), F(1.12), TSL.texture(rd, u1.mul(0.083).add(0.27)).g)), 1);   // weathering at about 25 m
+    m.userData.ds = 1 / 2.2; return m;
+  }
+  function groundMat(gtex) {
+    const gs = DRY >= 0.5 ? 'dirt_aerial_02' : 'aerial_grass_rock', gr = tex(gs + '_diff_1k.jpg', true, 0), rk = tex('rocky_terrain_02_diff_1k.jpg', true, 0), gg = TSL.uniform(1); gain(gs + '_diff_1k.jpg', gg);
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 }), p = TSL.positionWorld.xz;
+    let c = TSL.texture(gtex).rgb.mul(TSL.mix(F(1), lum(gr, p.div(6)).mul(gg).mul(0.55).add(lum(gr, p.div(37).add(0.31)).mul(gg).mul(0.45)), 0.6));
+    c = TSL.mix(c, TSL.texture(rk, p.div(9)).rgb.mul(0.85), TSL.smoothstep(0.24, 0.48, F(1).sub(TSL.clamp(TSL.normalWorld.y, 0, 1))).mul(0.8));   // rock on steep slopes
+    m.colorNode = TSL.vec4(c, 1); return m;
+  }
+  // ---- trees: textures drawn here (no download), cards whose normals bend outward so a crown shades like a ball ----
+  let sd = 9137; const pr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;   // own sequence: the village's random draws stay unchanged
+  function canvasTex(w, hh, draw) { const c = document.createElement('canvas'); c.width = w; c.height = hh; draw(c.getContext('2d'), w, hh); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANI; return t; }
+  const leafTex = canvasTex(256, 256, (g, W) => {
+    const C = W / 2; g.fillStyle = 'hsl(100,24%,40%)'; g.beginPath(); for (let k = 0; k <= 40; k++) { const a = k / 40 * 6.283, r = 78 + 14 * Math.sin(a * 5 + 1) + 8 * Math.sin(a * 9); g.lineTo(C + Math.cos(a) * r, C + Math.sin(a) * r); } g.fill();
+    for (let i = 0; i < 900; i++) {
+      const a = pr() * 6.283, r = Math.sqrt(pr()) * 118, x = C + Math.cos(a) * r, y = C + Math.sin(a) * r, l = 48 + pr() * 40 - r / 8;
+      g.save(); g.translate(x, y); g.rotate(pr() * 6.283); g.fillStyle = 'hsl(' + (92 + pr() * 22) + ',' + (22 + pr() * 18) + '%,' + l + '%)';
+      g.beginPath(); g.ellipse(0, 0, 4 + pr() * 5, 2 + pr() * 2.2, 0, 0, 6.283); g.fill(); g.restore();
+    }
+  });
+  const firTex = canvasTex(512, 128, (g) => {   // left half: the needle body of the cone tiers (ragged hem at each rim); right half: a branch card
+    g.fillStyle = 'hsl(128,18%,36%)'; g.fillRect(0, 0, 256, 106);
+    for (let i = 0; i < 2600; i++) { const x = pr() * 256, y = pr() * 106; g.strokeStyle = 'hsl(' + (120 + pr() * 20) + ',' + (14 + pr() * 16) + '%,' + (26 + pr() * 40) + '%)'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (pr() - 0.5) * 6, y + 4 + pr() * 6); g.stroke(); }
+    for (let x = 0; x < 256; x += 3) { const d = 4 + pr() * 22; g.fillStyle = 'hsl(126,17%,' + (30 + pr() * 20) + '%)'; g.fillRect(x, 106, 3, d); }
+    const H = 64, X0 = 256; g.fillStyle = 'hsl(130,18%,34%)'; g.beginPath(); g.moveTo(X0, H - 16); g.quadraticCurveTo(X0 + 128, H - 40, X0 + 256, H); g.quadraticCurveTo(X0 + 128, H + 40, X0, H + 16); g.fill();
+    for (let x = 0; x < 256; x += 1.4) { const L = 44 * (1 - x / 256) + 8; for (const s of [-1, 1]) { g.strokeStyle = 'hsl(' + (122 + pr() * 18) + ',' + (16 + pr() * 14) + '%,' + (30 + pr() * 34) + '%)'; g.lineWidth = 1.3; g.beginPath(); g.moveTo(X0 + x, H); g.lineTo(X0 + x + L * 0.5, H + s * L * (0.75 + pr() * 0.25)); g.stroke(); } }
+    g.strokeStyle = 'hsl(30,25%,26%)'; g.lineWidth = 3; g.beginPath(); g.moveTo(X0, H); g.lineTo(X0 + 256, H); g.stroke();
+  });
+  function cardsGeom(cards, centre, bend) {
+    const pos = [], nor = [], uv = [], idx = [];
+    for (const [cx, cy, cz, ux, uy, uz, vx, vy, vz] of cards) {
+      const fn = new THREE.Vector3(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx).normalize(), o = pos.length / 3;
+      for (const [a, b, s, t] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) {
+        const x = cx + ux * a + vx * b, y = cy + uy * a + vy * b, z = cz + uz * a + vz * b; pos.push(x, y, z); uv.push(s, t);
+        const rn = new THREE.Vector3(x - centre[0], y - centre[1], z - centre[2]).normalize(); if (rn.dot(fn) < 0) fn.negate();
+        rn.lerp(fn, 1 - bend).normalize(); nor.push(rn.x, rn.y, rn.z);
+      }
+      idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g;
+  }
+  function leafCards() {   // twelve cards on a golden spiral round the crown centre, each turned about its own axis
+    const C = [];
+    for (let k = 0; k < 12; k++) {
+      const y = 1 - 2 * (k + 0.5) / 12, r = Math.sqrt(1 - y * y), a = k * 2.39996, d = new THREE.Vector3(Math.cos(a) * r, y * 0.8, Math.sin(a) * r).normalize();
+      const t = new THREE.Vector3().crossVectors(d, Math.abs(d.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize(), b = new THREE.Vector3().crossVectors(d, t);
+      const sp = pr() * 6.283, s = 0.62 + pr() * 0.2, U = t.clone().multiplyScalar(Math.cos(sp)).addScaledVector(b, Math.sin(sp)).multiplyScalar(s), V = b.clone().multiplyScalar(Math.cos(sp)).addScaledVector(t, -Math.sin(sp)).multiplyScalar(s);
+      const c = d.clone().multiplyScalar(0.62); C.push([c.x, c.y, c.z, U.x, U.y, U.z, V.x, V.y, V.z]);
+    }
+    return cardsGeom(C, [0, 0, 0], 0.25);
+  }
+  function firCards() {   // the published three cone tiers as a needle body (left of the atlas) and drooping branch cards round them (right)
+    const parts = [[0, 1, 1.4], [0.75, 0.78, 1.2], [1.4, 0.52, 1.0]].map(([y, r, hh]) => { const c = new THREE.ConeGeometry(r, hh, 9, 1, true).translate(0, y, 0); const uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5); return c.toNonIndexed(); });
+    const C = [], T = [[-0.62, 1.05, 7], [-0.12, 0.92, 7], [0.38, 0.72, 6], [0.9, 0.5, 5], [1.35, 0.32, 4]];
+    for (const [y, R, n] of T) for (let k = 0; k < n; k++) {
+      const a = (k + pr() * 0.6) / n * 6.283 + y * 1.7, dx = Math.cos(a), dz = Math.sin(a), drop = 0.28 * R;
+      const U = [dx * R * 0.55, -drop / 2, dz * R * 0.55], w = 0.42 * R + 0.08, V = [-dz * w, 0.05, dx * w];
+      C.push([dx * R * 0.55, y - drop / 2, dz * R * 0.55, ...U, ...V]);
+    }
+    const cg = cardsGeom(C, [0, 0.3, 0], 0.4).toNonIndexed(), cu = cg.attributes.uv; for (let i = 0; i < cu.count; i++) cu.setX(i, 0.5 + cu.getX(i) * 0.5);
+    const all = [...parts, cg], out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) { const s = name === 'uv' ? 2 : 3, arr = new Float32Array(all.reduce((n, g) => n + g.attributes[name].count * s, 0)); let o = 0; for (const g of all) { arr.set(g.attributes[name].array, o); o += g.attributes[name].count * s; } out.setAttribute(name, new THREE.BufferAttribute(arr, s)); }
+    return out;
+  }
+  function cardMat(map, k, rough) {   // colour above 1: the drawn textures average about 0.6; normals as built (no flip on the back of a card)
+    const m = new THREE.MeshStandardNodeMaterial({ map, color: new THREE.Color(k, k, k), alphaTest: 0.42, alphaToCoverage: PERF.a2c && PERF.aa === 'msaa' && !PHONE, side: THREE.DoubleSide, roughness: rough });
+    m.normalNode = TSL.normalViewGeometry; return m;
+  }
+  const leafMat = () => cardMat(leafTex, 1.3, 0.92), firMat = () => cardMat(firTex, 1.5, 0.95);
+  // ---- light: a CC0 sky image on every material, scaled by the hour; the physical sky stays as the background ----
+  const ENV = q.has('env') ? +q.get('env') : 0.1;   // the node renderer lights about three times more strongly from the same sky image (0.28 in the old-engine pilot)
+  function sky() { new HDRLoader().load('pilot_tex/kloofendal_48d_partly_cloudy_puresky_1k.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; scene.environment = t; mood(MOOD); }); }
+  function mood(m) { if (!m || !on) return; hemi.intensity = m.hemi * 0.62; scene.environmentIntensity = ENV * (m.el > 2 ? 1 : m.el > -5 ? 0.25 : 0.06); }
+  let BL = null; const bloomOf = s => BL || (BL = bloom(s, 0.12, 0.5, 0.92));
+  // FXAA works on the tone-mapped image: the pipeline's own output step is replaced by renderOutput, then FXAA
+  function final(node) { if (PERF.aa !== 'fxaa' || PHONE) return node; RP.outputColorTransform = false; return fxaa(TSL.renderOutput(node)); }
+  window.m3dTier = TIER;
+  return { on, TIER, PERF, detailUV, wallLook, roofMat, groundMat, leafCards, firCards, leafMat, firMat, sky, mood, bloomOf, final };
+})();
+
+
+// ---------- land cover (ESA WorldCover 10 m, landcover.py) and climate (Köppen-Geiger), for the ground (18 Nov 2026, Jost: 'style first') ----------
+async function lcRead(G) {
+  if (!G) return null;
+  const blob = new Blob([Uint8Array.from(atob(G.png), c => c.charCodeAt(0))], { type: 'image/png' });
+  const b = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const c = document.createElement('canvas'); c.width = c.height = G.n; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0);
+  const d = g.getImageData(0, 0, G.n, G.n).data, a = new Uint8Array(G.n * G.n); for (let i = 0; i < a.length; i++) a[i] = d[i * 4];
+  return { ...G, a };
+}
+let seed2 = (D.seed ^ 0x5bd1e995) >>> 0;   // own random stream: the houses keep the sequence (and look) they were approved with
+const rnd2 = () => { seed2 |= 0; seed2 = seed2 + 0x6D2B79F5 | 0; let t = Math.imul(seed2 ^ seed2 >>> 15, 1 | seed2); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const LCN = await lcRead(D.lc).catch(() => null), LCF = await lcRead(D.lcf).catch(() => null);
+const KG = D.climate || '', K0 = KG[0] || '';
+const DRY = KG.startsWith('BW') ? 1 : KG.startsWith('BS') ? 0.72 : /^Cs/.test(KG) ? 0.34 : KG === 'ET' ? 0.5 : /^(Aw|As)/.test(KG) ? 0.3 : /^Ds/.test(KG) || (/^Cw[bc]/.test(KG) && S.name === 'andean') ? 0.32 : 0.06;   /* high-Andean grass is tawny */   // how parched the ground looks
+const TROP = K0 === 'A', COLD = K0 === 'E' || S.name === 'alpine', HOTDESERT = KG === 'BWh';
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const mixC = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const mixHex = (a, b, t) => '#' + mixC(hex(a), hex(b), t).map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+// class colours, lush and parched; the climate's dryness mixes between them
+const LCPAL = { 10: ['#3c5530', '#5c5b3a'], 20: ['#64703f', '#958659'], 30: [TROP ? '#5a8740' : '#6f8a4e', '#b9a678'], 40: ['#8c9b55', '#bda97a'],
+  50: ['#7b8259', '#bcab8e'], 60: [COLD ? '#8c877e' : '#9a937e', '#cfb68c'], 70: ['#e8eef3', '#e8eef3'], 80: ['#4f6f78', '#4f6f78'],
+  90: ['#5a7650', '#82825f'], 95: ['#34502e', '#34502e'], 100: ['#7b7e60', '#8f8870'], 0: [TROP ? '#5a8740' : '#6f8a4e', '#b9a678'] };
+const LCRGB = {}; for (const k in LCPAL) LCRGB[k] = mixC(hex(LCPAL[k][0]), hex(LCPAL[k][1]), DRY);
+const ROCK = mixC(hex('#837d73'), hex('#a48c6c'), DRY);
+function paintLC(ctx, G, Wpx, T) {   // land cover cells coloured by class, steep slopes as rock, drawn smoothly over the whole canvas
+  const n = G.n, cell = G.size / n, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), im = g.createImageData(n, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const k = G.a[j * n + i], x = -G.size / 2 + (i + 0.5) * cell, y = G.size / 2 - (j + 0.5) * cell;
+    let rgb = LCRGB[k] || LCRGB[0];
+    if (k !== 70 && k !== 80) {
+      const e = cell / 2, sl = Math.hypot(hAt(T, x + e, y) - hAt(T, x - e, y), hAt(T, x, y + e) - hAt(T, x, y - e)) / (2 * e);
+      const t = Math.min(1, Math.max(0, (sl - 0.62) / 0.5)); if (t > 0) rgb = mixC(rgb, ROCK, t * (k === 10 ? 0.45 : 0.85));
+    }
+    const v = 0.94 + rnd2() * 0.12, o = (j * n + i) * 4; im.data[o] = rgb[0] * v; im.data[o + 1] = rgb[1] * v; im.data[o + 2] = rgb[2] * v; im.data[o + 3] = 255;
+  }
+  g.putImageData(im, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(c, 0, 0, Wpx, Wpx);
+}
+function lcTexture(G, Wpx, T) {
+  const c = document.createElement('canvas'); c.width = c.height = Wpx; const g = c.getContext('2d'); paintLC(g, G, Wpx, T);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const lcAt = (x, y) => { if (!LCN) return 0; const n = LCN.n, i = Math.floor((x + LCN.size / 2) / LCN.size * n), j = Math.floor((LCN.size / 2 - y) / LCN.size * n); return i < 0 || j < 0 || i >= n || j >= n ? 0 : LCN.a[j * n + i]; };
+
+await breathe(10);
+// ---------- ground texture painted from the open data ----------
+const W = PHONE ? 2048 : 4096, cv = document.createElement('canvas'); cv.width = cv.height = W; const cx = cv.getContext('2d');   // phones: 2048 (16 MB instead of 64 MB, and on the graphics card with mipmaps)
+const SZ = D.terrain.size, P = v => (v / 4 + SZ / 2) / SZ * W, PY = v => (SZ / 2 - v / 4) / SZ * W, PX = W / SZ;
+cx.fillStyle = '#6f8a4e'; cx.fillRect(0, 0, W, W); if (LCN) paintLC(cx, LCN, W, TN); await breathe(11);   // land cover first, then the mapped fields, woods, water and roads on top
+cx.globalCompositeOperation = 'soft-light'; for (let i = 0; i < 14000; i++) { const gv = 80 + rnd() * 96; rnd(); rnd(); cx.fillStyle = `rgba(${gv},${gv},${gv},.3)`;   /* blotches that darken or lighten the land cover's own colour */ const r = 2 + rnd() * 12; cx.beginPath(); cx.arc(rnd() * W, rnd() * W, r, 0, 7); cx.fill(); }
+cx.globalCompositeOperation = 'source-over'; await breathe(12);
+const poly = (f, close = true) => { cx.beginPath(); for (let i = 0; i < f.length; i += 2) (i ? cx.lineTo : cx.moveTo).call(cx, P(f[i]), PY(f[i + 1])); if (close) cx.closePath(); };
+const FIELD = ['#9aa45a', '#87a161', '#7b8f4c'].map(c => mixHex(c, '#bca97a', DRY * 0.65));
+for (const [f, k] of D.f) { poly(f); cx.fillStyle = FIELD[k]; cx.fill(); cx.save(); cx.clip(); cx.strokeStyle = 'rgba(60,70,30,.25)'; cx.lineWidth = 1; const a = rnd() * 3; for (let i = -W; i < W; i += 7) { cx.beginPath(); cx.moveTo(P(f[0]) + Math.cos(a) * -W + i * Math.sin(a), PY(f[1]) + Math.sin(a) * -W - i * Math.cos(a)); cx.lineTo(P(f[0]) + Math.cos(a) * W + i * Math.sin(a), PY(f[1]) + Math.sin(a) * W - i * Math.cos(a)); cx.stroke(); } cx.restore(); }
+await breathe(13);
+for (const f of D.w) { poly(f); cx.fillStyle = '#41562f'; cx.fill(); }
+// water (21 Nov 2026, Jost: 'improve water body generation'): D.water rows are [flat, line, kind, width, holes] (tools/model3d/water_osm.py);
+// older packs carry [flat, line] only. Kinds: lines 0 stream, 1 river, 2 canal, 3 ditch, 4 dry bed; areas 0 still water, 1 river area, 4 dry
+const WF = D.water.map(([f, line, kind, w, holes]) => ({ f, line: !!line, kind: kind === undefined ? 0 : kind, w: line ? (w || 5) : 0, holes: holes || [] }));
+const WCOLG = mixHex('#3b5a61', '#556a5e', DRY * 0.4), BANKC = mixHex('#5d5b44', '#8a7b5c', DRY), DRYBED = mixHex('#b5a88a', '#d6c6a0', DRY);
+const ringTo = (g, f, X, Y) => { for (let i = 0; i < f.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, X(f[i]), Y(f[i + 1])); g.closePath(); };
+cx.lineCap = cx.lineJoin = 'round';
+for (const c of WF) {
+  if (c.line) {
+    poly(c.f, false);
+    if (c.kind === 4) { cx.globalAlpha = 0.7; cx.strokeStyle = DRYBED; cx.lineWidth = c.w * PX; cx.stroke(); cx.globalAlpha = 0.45; cx.strokeStyle = mixHex(DRYBED, '#efe6cf', 0.5); cx.lineWidth = c.w * 0.4 * PX; cx.stroke(); cx.globalAlpha = 1; continue; }   // a seasonal bed: gravel and sand, no water
+    if (c.w >= 2) { cx.globalAlpha = 0.5; cx.strokeStyle = BANKC; cx.lineWidth = (c.w + 3) * PX; cx.stroke(); cx.globalAlpha = 1; }   // muddy banks
+    cx.strokeStyle = WCOLG; cx.lineWidth = c.w * PX; cx.stroke();
+  } else {
+    cx.beginPath(); ringTo(cx, c.f, P, PY); for (const r of c.holes) ringTo(cx, r, P, PY);
+    if (c.kind === 4) { cx.globalAlpha = 0.65; cx.fillStyle = DRYBED; cx.fill('evenodd'); cx.globalAlpha = 1; continue; }
+    cx.globalAlpha = 0.5; cx.strokeStyle = BANKC; cx.lineWidth = 3 * PX; cx.stroke(); cx.globalAlpha = 1; cx.fillStyle = WCOLG; cx.fill('evenodd');
+  }
+}
+await breathe(14);
+for (const [f, w] of [...D.r].sort((a, b) => a[1] - b[1])) { poly(f, false); cx.strokeStyle = w < 1.6 ? '#b7ab8c' : '#8d8a83'; cx.lineWidth = w * PX; cx.stroke(); }
+{ const n = document.createElement('canvas'); n.width = n.height = 256; const g = n.getContext('2d'), im = g.createImageData(256, 256);   // ground grain
+  for (let i = 0; i < im.data.length; i += 4) { const v = 110 + rnd() * 70; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0); cx.globalCompositeOperation = 'overlay'; cx.globalAlpha = 0.45; cx.fillStyle = cx.createPattern(n, 'repeat'); cx.fillRect(0, 0, W, W); cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over'; }
+await breathe(15);
+const gtex = new THREE.CanvasTexture(cv); gtex.colorSpace = THREE.SRGBColorSpace; gtex.anisotropy = renderer.getMaxAnisotropy();
+
+function terrainMesh(T, mat, sink, adj) {
+  const g = new THREE.PlaneGeometry(T.size, T.size, T.n - 1, T.n - 1); g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = -p.getZ(i); let h = T.a[i] / 10 + T.base - BASE; if (sink && Math.abs(x) < TN.size / 2 - 40 && Math.abs(y) < TN.size / 2 - 40) h = Math.min(h, gh(x, y)) - 6; if (adj) h = adj(x, y, h); p.setY(i, h); }
+  g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m;
+}
+function waveSlopes(N) {   // x and y slopes of a wave field, scaled to -1..1; no draw from the village's random sequence
+  const W = [[2, 1, 0.0], [-1, 3, 1.3], [4, -2, 2.1], [3, 5, 0.7], [-5, 2, 4.0], [6, 3, 2.9], [-2, -7, 5.1], [8, -1, 1.7], [1, 9, 3.6], [-9, 4, 0.4], [11, 6, 2.2], [-4, 12, 4.7]];
+  const gx = new Float32Array(N * N), gy = new Float32Array(N * N); let mx = 1e-6;
+  for (const [kx, ky, ph] of W) {   // cos(A + B) = cos A cos B - sin A sin B with tables per row and column: no trigonometry per pixel
+    const amp = Math.pow(kx * kx + ky * ky, -0.4), cA = new Float32Array(N), sA = new Float32Array(N), cB = new Float32Array(N), sB = new Float32Array(N);
+    for (let t = 0; t < N; t++) { cA[t] = Math.cos(6.2832 * kx * t / N); sA[t] = Math.sin(6.2832 * kx * t / N); cB[t] = Math.cos(6.2832 * ky * t / N + ph); sB[t] = Math.sin(6.2832 * ky * t / N + ph); }
+    for (let y = 0; y < N; y++) { const cb = cB[y] * amp, sb = sB[y] * amp, o = y * N; for (let x = 0; x < N; x++) { const c = cA[x] * cb - sA[x] * sb; gx[o + x] += c * kx; gy[o + x] += c * ky; } }
+  }
+  for (let i = 0; i < N * N; i++) mx = Math.max(mx, Math.abs(gx[i]), Math.abs(gy[i]));
+  for (let i = 0; i < N * N; i++) { gx[i] /= mx; gy[i] /= mx; }
+  return [gx, gy];
+}
+// still water lies flat at the height of its shore (lowest fifth of the shoreline heights, sampled every 3 m); a pond or lake the sea or
+// the satellite lake already shows is left to it. The terrain under still water is lowered for drawing only: houses keep their ground.
+const SEAREL = D.sea ? D.sea.level - BASE : -Infinity;
+const STILL = [];
+for (const c of WF) if (!c.line && c.kind === 0) {
+  const f = c.f, sh = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < f.length; i += 2) {
+    const ax = f[i] / 4, ay = f[i + 1] / 4, j = (i + 2) % f.length, bx = f[j] / 4, by = f[j + 1] / 4, m = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 3));
+    for (let k = 0; k < m; k++) sh.push(gh(ax + (bx - ax) * k / m, ay + (by - ay) * k / m));
+    x0 = Math.min(x0, ax); x1 = Math.max(x1, ax); y0 = Math.min(y0, ay); y1 = Math.max(y1, ay);
+  }
+  sh.sort((a, b) => a - b); c.level = sh[Math.floor(sh.length * 0.2)]; c.box = [x0, y0, x1, y1];
+  if (D.sea && c.level <= SEAREL + 3) { c.skip = true; continue; }
+  STILL.push(c);
+}
+// which still water lies at a point: the bodies drawn once into a lookup map (2.25 m), so each of the 66,000 terrain points is one read
+// instead of a test against every shore (21 Nov 2026: 1.1-1.5 s on a slowed phone for Aínsa's reservoir and Óbidos's 31 ponds)
+const SIN = 1024; let SIDX = null;
+if (STILL.length) {
+  const c = document.createElement('canvas'); c.width = c.height = SIN; const g = c.getContext('2d', { willReadFrequently: true });
+  const X = v => (v / 4 + SZ / 2) / SZ * SIN, Y = v => (SZ / 2 - v / 4) / SZ * SIN;
+  STILL.slice(0, 2600).forEach((s, k) => { const id = k + 1; g.fillStyle = `rgb(${(id % 51) * 5},${Math.floor(id / 51) * 5},0)`; g.beginPath(); ringTo(g, s.f, X, Y); for (const r of s.holes) ringTo(g, r, X, Y); g.fill('evenodd'); });   // ids in steps of 5, safe from edge rounding
+  SIDX = g.getImageData(0, 0, SIN, SIN).data;
+}
+await breathe(15.2);
+const stillAt = (x, y) => { if (!SIDX) return null; const i = Math.floor((x + SZ / 2) / SZ * SIN), j = Math.floor((SZ / 2 - y) / SZ * SIN); if (i < 0 || j < 0 || i >= SIN || j >= SIN) return null; const o = (j * SIN + i) * 4; if (SIDX[o + 3] < 128) return null; const s = STILL[Math.round(SIDX[o] / 5) + 51 * Math.round(SIDX[o + 1] / 5) - 1]; return s ? s.level : null; };
+const SINK = (x, y, h) => { const l = STILL.length ? stillAt(x, y) : null; return l === null ? h : Math.min(h, l - 0.7); };
+scene.add(terrainMesh(TN, LOOK.on ? LOOK.groundMat(gtex) : new THREE.MeshStandardMaterial({ map: gtex, roughness: 1 }), false, SINK)); await breathe(15.5);
+// the water surface: a skin on the terrain grid itself (same vertices and triangles, so it never dips under the ground), 0.35 m above
+// running water and level on still water, cut to the mapped shapes by a mask; roads cut it, so bridges and fords stay visible
+let SKIN = null, skinTris = 0;
+if (WF.some(c => c.kind !== 4 && !c.skip && !(c.line && c.kind === 3))) {
+  const WMN = PHONE ? 1024 : 2048, wmc = document.createElement('canvas'); wmc.width = wmc.height = WMN; const wg = wmc.getContext('2d');
+  const WX = v => (v / 4 + SZ / 2) / SZ * WMN, WY = v => (SZ / 2 - v / 4) / SZ * WMN, WPX = WMN / SZ;
+  wg.fillStyle = '#000'; wg.fillRect(0, 0, WMN, WMN); wg.fillStyle = wg.strokeStyle = '#fff'; wg.lineCap = wg.lineJoin = 'round';
+  for (const c of WF) {
+    if (c.kind === 4 || c.skip || (c.line && c.kind === 3)) continue;   // dry beds and ditches stay painted on the ground
+    wg.beginPath();
+    if (c.line) { for (let i = 0; i < c.f.length; i += 2) (i ? wg.lineTo : wg.moveTo).call(wg, WX(c.f[i]), WY(c.f[i + 1])); wg.lineWidth = Math.max(1.2, c.w * WPX); wg.stroke(); }
+    else { ringTo(wg, c.f, WX, WY); for (const r of c.holes) ringTo(wg, r, WX, WY); wg.fill('evenodd'); }
+  }
+  wg.strokeStyle = '#000'; for (const [f, w] of D.r) if (w >= 2) { wg.beginPath(); for (let i = 0; i < f.length; i += 2) (i ? wg.lineTo : wg.moveTo).call(wg, WX(f[i]), WY(f[i + 1])); wg.lineWidth = (w + 1) * WPX; wg.stroke(); }
+  await breathe(15.6);
+  const n = TN.n, C = n - 1, dd = SZ / C, sm = document.createElement('canvas'); sm.width = sm.height = C; const sg = sm.getContext('2d', { willReadFrequently: true });
+  sg.imageSmoothingEnabled = true; sg.imageSmoothingQuality = 'high'; sg.drawImage(wmc, 0, 0, C, C);
+  const cd = sg.getImageData(0, 0, C, C).data, cov = new Uint8Array(C * C); await breathe(15.7);
+  for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) if (cd[(r * C + c) * 4] > 1) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const rr = r + a, cc = c + b; if (rr >= 0 && cc >= 0 && rr < C && cc < C) cov[rr * C + cc] = 1; }   // one cell of margin
+  const vid = new Int32Array(n * n).fill(-1), pos = [], uv = [], idx = [];
+  const vert = (c, r) => { const k = r * n + c; if (vid[k] < 0) { const x = -SZ / 2 + c * dd, y = SZ / 2 - r * dd, h = TN.a[k] / 10 + TN.base - BASE, l = STILL.length ? stillAt(x, y) : null; vid[k] = pos.length / 3; pos.push(x, l === null ? h + 0.35 : l + 0.05, -y); uv.push(c / C, 1 - r / C); } return vid[k]; };
+  for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) if (cov[r * C + c]) { const a = vert(c, r), b = vert(c, r + 1), e = vert(c + 1, r + 1), g = vert(c + 1, r); idx.push(a, b, g, b, e, g); }   // PlaneGeometry's own triangle order
+  if (idx.length) {
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => i % 3 === 1 ? 1 : 0), 3));   // water lies level: normals straight up (on narrow rivers the bank slopes caught the sun and read white)
+    const N = 256, nc = document.createElement('canvas'); nc.width = nc.height = N; const ng = nc.getContext('2d'), im = ng.createImageData(N, N);   // ripples from sines only: no draw from the village's random sequence
+    const [sx, sy] = waveSlopes(N); for (let k = 0; k < N * N; k++) { im.data[k * 4] = 128 + 70 * sx[k]; im.data[k * 4 + 1] = 128 + 70 * sy[k]; im.data[k * 4 + 2] = 255; im.data[k * 4 + 3] = 255; }
+    ng.putImageData(im, 0, 0); await breathe(15.75); const wn = new THREE.CanvasTexture(nc); wn.wrapS = wn.wrapT = THREE.RepeatWrapping; wn.repeat.set(SZ / 36, SZ / 36); wn.anisotropy = Math.min(8, renderer.getMaxAnisotropy());
+    const am = new THREE.CanvasTexture(wmc); am.anisotropy = Math.min(8, renderer.getMaxAnisotropy());
+    SKIN = new (PHONE ? THREE.MeshPhongMaterial : THREE.MeshPhysicalMaterial)({ ...(PHONE ? { specular: new THREE.Color('#3a4446'), shininess: 60 } : { specularIntensity: 0.45, roughness: 0.4, metalness: 0, envMapIntensity: 0.5 }), color: D.sea ? col(D.sea.colour).lerp(new THREE.Color('#3d5e63'), 0.5) : new THREE.Color('#34545a'), normalMap: wn, normalScale: new THREE.Vector2(0.16, 0.16), alphaMap: am, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });   // phones: a plain shiny material with a small, controlled highlight (glare toward a low sun read as snow)
+    const sk = new THREE.Mesh(geo, SKIN); sk.receiveShadow = true; sk.name = 'water'; scene.add(sk); skinTris = idx.length / 3; releaseCPU(geo);
+  }
+  await breathe(15.8);
+}
+scene.add(terrainMesh(TH, new THREE.MeshStandardMaterial(LCF ? { map: lcTexture(LCF, 1024, TH), roughness: 1 } : { color: '#56693f', roughness: 1 }), true));   // horizon painted from 100 m land cover
+
+await breathe(16);
+// ---------- textures for walls and roofs (drawn, not downloaded) ----------
+// Wall atlas: four bays of one storey each (window, door, plain, stone plinth). Colour channels hold the drawing; alpha marks
+// what takes the house's own colour (plaster and boards) and what keeps its own (timber frame, paper screens, glass, stone).
+const TIMBER = S.timber_frame !== undefined ? S.timber_frame : ['east_asian', 'alpine', 'patagonian_timber'].includes(S.name);   // style setting since 17 Nov 2026
+function atlas(w, h, draw) {
+  const c = document.createElement('canvas'), m = document.createElement('canvas'); c.width = m.width = w; c.height = m.height = h;
+  const g = c.getContext('2d'), k = m.getContext('2d'); k.fillStyle = '#000'; k.fillRect(0, 0, w, h);
+  const R = (x, y, ww, hh, colour, tint) => { g.fillStyle = colour; g.fillRect(x, y, ww, hh); k.fillStyle = tint ? '#fff' : '#000'; k.fillRect(x, y, ww, hh); };
+  draw(R, g);
+  const a = g.getImageData(0, 0, w, h).data, b = k.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = (y * w + x) * 4, d = ((h - 1 - y) * w + x) * 4; out[d] = a[s]; out[d + 1] = a[s + 1]; out[d + 2] = a[s + 2]; out[d + 3] = b[s]; }
+  const t = new THREE.DataTexture(out, w, h); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
+}
+const WALLTEX = atlas(512, 128, (R, g) => {
+  const WOOD = '#4b3626', WOOD2 = '#5e4430', PAPER = '#e8e1cd';
+  for (let c = 0; c < 3; c++) {
+    const x0 = c * 128; R(x0, 0, 128, 128, '#ffffff', true);
+    for (let y = 6; y < 128; y += 9) { g.fillStyle = 'rgba(0,0,0,.035)'; g.fillRect(x0, y, 128, 1); }   // faint boards or render courses
+    if (TIMBER) { R(x0, 0, 7, 128, WOOD); R(x0 + 121, 0, 7, 128, WOOD); R(x0, 0, 128, 9, WOOD); R(x0, 121, 128, 7, WOOD2); }
+  }
+  if (TIMBER && S.name === 'east_asian') {
+    R(30, 26, 68, 50, WOOD); R(33, 29, 62, 44, PAPER);                                       // window with a paper screen
+    for (let x = 33 + 10; x < 95; x += 10) R(x, 29, 2, 44, '#7a634c'); for (let y = 29 + 11; y < 73; y += 11) R(33, y, 62, 2, '#7a634c');
+    R(128 + 10, 12, 108, 109, WOOD);                                                         // sliding doors: paper above, boards below
+    for (const px of [128 + 13, 128 + 66]) { R(px, 15, 49, 58, PAPER); for (let x = px + 8; x < px + 49; x += 8) R(x, 15, 1.5, 58, '#7a634c'); for (let y = 25; y < 73; y += 10) R(px, y, 49, 1.5, '#7a634c'); R(px, 76, 49, 42, WOOD2); }
+    R(256, 58, 128, 6, WOOD);                                                                // plain bay: a middle rail
+  } else {
+    const SH = S.shutter ? `rgb(${S.shutter.join(',')})` : S.name === 'mediterranean' ? '#3f6a5a' : S.name === 'andean' ? '#2f4f7a' : '#5a4632';
+    R(44, 26, 40, 56, '#2a2e33'); R(46, 28, 36, 52, '#39434c'); R(62, 28, 3, 52, '#ddd'); R(46, 52, 36, 3, '#ddd');   // window and glazing bars
+    R(28, 24, 15, 60, SH); R(85, 24, 15, 60, SH); R(40, 82, 48, 5, '#d8d2c6');                  // shutters and sill
+    R(128 + 40, 30, 48, 98, '#4a3324'); R(128 + 44, 34, 40, 94, '#5d4330'); R(128 + 36, 26, 56, 5, '#d8d2c6');   // door
+  }
+  R(384, 0, 128, 128, '#8e8a82');                                                            // stone plinth
+  for (let y = 0; y < 128; y += 32) for (let x = (y / 32 % 2) * 20; x < 128; x += 40) { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(384 + x, y, 2, 32); g.fillRect(384, y, 128, 2); }
+  for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? 0 : 255},${rnd() < 0.5 ? 0 : 255},${rnd() < 0.5 ? 0 : 255},.06)`; g.fillRect(384 + rnd() * 128, rnd() * 128, 3, 3); }
+});
+await breathe(17);
+const WINTEX = atlas(512, 128, (R) => {
+  R(0, 0, 512, 128, '#000000');
+  if (TIMBER && S.name === 'east_asian') { R(33, 29, 62, 44, '#ffc98a'); R(128 + 13, 15, 49, 58, '#ffc98a'); R(128 + 66, 15, 49, 58, '#ffc98a'); }
+  else { R(46, 28, 36, 52, '#ffcf8c'); R(128 + 44, 34, 40, 30, '#7a5a3a'); }
+});
+function tileTex(draw) { const c = document.createElement('canvas'); c.width = c.height = 64; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
+await breathe(18);
+const TILETEX = tileTex(g => {   // rounded tiles: light crowns and dark channels, a shadow line under each course
+  for (let x = 0; x < 64; x++) { const s = Math.sin(x / 16 * Math.PI * 2); const v = 222 + s * 30; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, 0, 1, 64); }
+  const gr = g.createLinearGradient(0, 44, 0, 64); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.45)'); g.fillStyle = gr; g.fillRect(0, 44, 64, 20);
+});
+const THATCHTEX = tileTex(g => {   // straw: streaks down the slope, soft courses
+  g.fillStyle = '#d9d0bb'; g.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 260; i++) { const x = rnd() * 64, l = 6 + rnd() * 30, y = rnd() * 64; g.fillStyle = `rgba(${rnd() < 0.5 ? 60 : 255},${rnd() < 0.5 ? 50 : 240},${rnd() < 0.5 ? 30 : 200},.18)`; g.fillRect(x, y, 1, l); }
+  g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, 60, 64, 4);
+});
+
+// ---------- geometry buffers ----------
+// compact buffers (21 Nov 2026): Float32 arrays that double when full, instead of plain number lists (8-12 bytes a number, copied again
+// into the mesh); about half the script memory at the peak of generation
+function F32() { return { a: new Float32Array(1 << 14), n: 0, push(x, y, z) { if (this.n + 3 > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b; } this.a[this.n++] = x; this.a[this.n++] = y; if (z !== undefined) this.a[this.n++] = z; }, get length() { return this.n; }, view() { return this.a.subarray(0, this.n); } }; }
+function Buf() { return { p: F32(), n: F32(), uv: F32(), c: F32() }; }
+const WALL = Buf(), ROOF = Buf(), THATCH = Buf(), TRIM = Buf();
+const V = (x, y, h) => new THREE.Vector3(x, h, -y);   // x east, y north, h up
+function tri(B, a, b, c, ua, ub, uc, colr) {
+  const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
+  for (const [v, u] of [[a, ua], [b, ub], [c, uc]]) { B.p.push(v.x, v.y, v.z); B.n.push(n.x, n.y, n.z); B.uv.push(u[0], u[1]); B.c.push(colr.r, colr.g, colr.b); }
+}
+function quad(B, a, b, c, d, ua, ub, uc, ud, colr) { tri(B, a, b, c, ua, ub, uc, colr); tri(B, a, c, d, ua, uc, ud, colr); }
+const Z2 = [0, 0];
+
+// oriented bounding box of a footprint
+function obb(pts) {
+  let best = null;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; const L = Math.hypot(x2 - x1, y2 - y1); if (L < 0.5) continue;
+    const ax = (x2 - x1) / L, ay = (y2 - y1) / L; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+    for (const [x, y] of pts) { const a = x * ax + y * ay, b = -x * ay + y * ax; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+    const area = (a1 - a0) * (b1 - b0); if (!best || area < best.area) best = { area, ax, ay, a0, a1, b0, b1 };
+  }
+  const { ax, ay, a0, a1, b0, b1 } = best; let L = (a1 - a0) / 2, Wd = (b1 - b0) / 2, ca = (a0 + a1) / 2, cb = (b0 + b1) / 2;
+  let ux = ax, uy = ay; if (Wd > L) { [L, Wd] = [Wd, L]; [ux, uy] = [-ay, ax]; }
+  return { cx: ca * ax - cb * ay, cy: ca * ay + cb * ax, ux, uy, L, W: Wd, area: best.area };
+}
+
+// ---------- walls: bays of one storey, each a window, a door or plain, on a stone plinth ----------
+const BAY = TIMBER ? 2.1 : 2.8, UVC = c => [c / 4 + 0.004, (c + 1) / 4 - 0.004];
+function walls(pts, base, plinthTop, top, floors, wc, kind) {
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length], L = Math.hypot(x2 - x1, y2 - y1); if (L < 0.05) continue;
+    const nb = Math.max(1, Math.round(L / BAY)), stone = { r: 1, g: 1, b: 1 };
+    for (let k = 0; k < nb; k++) {
+      const t0 = k / nb, t1 = (k + 1) / nb, xa = x1 + (x2 - x1) * t0, ya = y1 + (y2 - y1) * t0, xb = x1 + (x2 - x1) * t1, yb = y1 + (y2 - y1) * t1;
+      const [s0, s1] = UVC(3); quad(WALL, V(xa, ya, base), V(xb, yb, base), V(xb, yb, plinthTop), V(xa, ya, plinthTop), [s0, 0], [s1, 0], [s1, 0.28], [s0, 0.28], stone);
+      for (let f = 0; f < floors; f++) {
+        const z0 = plinthTop + (top - plinthTop) * f / floors, z1 = plinthTop + (top - plinthTop) * (f + 1) / floors;
+        const r = rnd(); let c = kind === 'tower' ? (r < 0.25 ? 0 : 2) : L < 1.6 ? 2 : f === 0 ? (kind ? (r < 0.55 ? 1 : 2) : r < 0.22 ? 1 : r < 0.72 ? 0 : 2) : (r < 0.62 ? 0 : 2);
+        const [u0, u1] = UVC(c); quad(WALL, V(xa, ya, z0), V(xb, yb, z0), V(xb, yb, z1), V(xa, ya, z1), [u0, 0], [u1, 0], [u1, 1], [u0, 1], wc);
+      }
+    }
+  }
+}
+
+// ---------- roofs: a height field over the rectangle, so slopes can sag and corners lift ----------
+// mode hip, gable or irimoya (hip below, gable above); curve > 1 makes the concave East Asian slope; lift raises the corners
+function roofHF(o, wallTop, ov, pitch, mode, opt) {
+  const L = o.L + ov, W = o.W + ov, r = W * Math.tan(pitch * Math.PI / 180), cv = opt.curve || 1, lift = opt.lift || 0, B = opt.buf, colr = opt.colr;
+  const dAt = (a, b) => {
+    const side = (W - Math.abs(b)) / W, end = (L - Math.abs(a)) / W;
+    return Math.max(0, Math.min(1, mode === 'gable' ? side : mode === 'irimoya' ? Math.min(side, end * 1.25 + 0.5) : Math.min(side, end)));
+  };
+  const e = wallTop - r * Math.pow(dAt(0, o.W), cv);   // the roof meets the wall top on the long sides
+  const zAt = (a, b) => {
+    const d = dAt(a, b), corner = Math.max(0, 1 - Math.max(W - Math.abs(b), L - Math.abs(a)) / (W * 0.7));
+    return e + r * Math.pow(d, cv) + lift * corner * corner * Math.pow(1 - d, 2);
+  };
+  const P = (a, b, z) => V(o.cx + o.ux * a - o.uy * b, o.cy + o.uy * a + o.ux * b, z);
+  const na = Math.max(4, Math.min(16, Math.round(2 * L / 1.6))), nb = 6;
+  const G = []; for (let i = 0; i <= na; i++) { G.push([]); for (let j = 0; j <= nb; j++) { const a = -L + 2 * L * i / na, b = -W + 2 * W * j / nb, d = dAt(a, b); G[i].push({ a, b, v: P(a, b, zAt(a, b)), uv: [((W - Math.abs(b)) < (L - Math.abs(a)) ? a : b) / 1.15, (1 - d) * W / 0.34] }); } }
+  for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) { const p = G[i][j], q = G[i + 1][j], s = G[i + 1][j + 1], t = G[i][j + 1]; quad(B, p.v, q.v, s.v, t.v, p.uv, q.uv, s.uv, t.uv, colr); }
+  // fascia: the roof's thickness along the eaves
+  const th = opt.fascia || 0.22, ring = [];
+  for (let i = 0; i < na; i++) ring.push(G[i][0]); for (let j = 0; j < nb; j++) ring.push(G[na][j]); for (let i = na; i > 0; i--) ring.push(G[i][nb]); for (let j = nb; j > 0; j--) ring.push(G[0][j]);
+  for (let k = 0; k < ring.length; k++) { const p = ring[k].v, q = ring[(k + 1) % ring.length].v; quad(TRIM, p, q, q.clone().setY(q.y - th), p.clone().setY(p.y - th), Z2, Z2, Z2, Z2, opt.fasciaColr || FASCIA); }
+  // ridge cap
+  const rl = mode === 'gable' ? L : mode === 'irimoya' ? Math.max(0.5, L - W * 0.4) : Math.max(0.3, L - W), top = e + r + 0.04, cw = opt.capW || 0.3, ch = opt.capH || 0.32;
+  const A1 = P(-rl, -cw, top - 0.05), A2 = P(rl, -cw, top - 0.05), B1 = P(-rl, cw, top - 0.05), B2 = P(rl, cw, top - 0.05), C1 = P(-rl, 0, top + ch), C2 = P(rl, 0, top + ch);
+  quad(TRIM, A1, A2, C2, C1, Z2, Z2, Z2, Z2, opt.capColr || CAP); quad(TRIM, B2, B1, C1, C2, Z2, Z2, Z2, Z2, opt.capColr || CAP);
+  tri(TRIM, A1, C1, B1, Z2, Z2, Z2, opt.capColr || CAP); tri(TRIM, A2, B2, C2, Z2, Z2, Z2, opt.capColr || CAP);
+  if (opt.shibi) for (const s of [-1, 1]) { const x = s * rl; quad(TRIM, P(x, -0.25, top + ch), P(x, 0.25, top + ch), P(x + s * 0.3, 0.25, top + ch + 1.1), P(x + s * 0.3, -0.25, top + ch + 1.1), Z2, Z2, Z2, Z2, CAP); }
+  // gable triangles under a gable roof
+  if (mode !== 'hip') for (const s of [-1, 1]) {
+    const a = s * (mode === 'gable' ? o.L : Math.max(0.3, L - W * 0.4 - 0.05)), m = 8, gc = opt.gableColr, [u0, u1] = UVC(2);
+    for (let j = 0; j < m; j++) {
+      const b0 = -o.W + 2 * o.W * j / m, b1 = -o.W + 2 * o.W * (j + 1) / m, z0 = zAt(a, b0) - 0.1, z1 = zAt(a, b1) - 0.1, base = mode === 'gable' ? wallTop : Math.min(z0, z1) - 0.01;
+      if (z0 > base || z1 > base) quad(WALL, P(a, b0, Math.min(base, wallTop)), P(a, b1, Math.min(base, wallTop)), P(a, b1, Math.max(z1, base)), P(a, b0, Math.max(z0, base)), [u0, 0.5], [u1, 0.5], [u1, 0.5], [u0, 0.5], gc);
+    }
+  }
+  return e + r;
+}
+function shrink(o, d) { return { ...o, L: Math.max(0.5, o.L - d), W: Math.max(0.5, o.W - d) }; }
+const FASCIA = { r: 0.16, g: 0.13, b: 0.1 }, CAP = { r: 0.12, g: 0.12, b: 0.13 };
+
+// ---------- houses ----------
+let nB = 0, nLand = 0; const GARDEN = [];
+const DARK = { r: 0.18, g: 0.17, b: 0.16 };
+const EAST = S.name === 'east_asian';
+// ---------- places of worship by style, round huts, stilts (17 Nov 2026, new styles) ----------
+const LMK = S.landmark || (EAST ? 'temple' : 'spire'), POST = { r: 0.2, g: 0.15, b: 0.1 };
+function box(B, x, y, z0, z1, hw, colr) { const c = [[x - hw, y - hw], [x + hw, y - hw], [x + hw, y + hw], [x - hw, y + hw]]; for (let q = 0; q < 4; q++) { const [ax, ay] = c[q], [bx, by] = c[(q + 1) % 4]; quad(B, V(ax, ay, z0), V(bx, by, z0), V(bx, by, z1), V(ax, ay, z1), Z2, Z2, Z2, Z2, colr); } quad(B, V(...c[0], z1), V(...c[1], z1), V(...c[2], z1), V(...c[3], z1), Z2, Z2, Z2, Z2, colr); }
+function coneB(B, cx, cy, r, z0, z1, n, colr, us) { for (let i = 0; i < n; i++) { const a0 = i / n * 6.2832, a1 = (i + 1) / n * 6.2832; tri(B, V(cx + Math.cos(a0) * r, cy + Math.sin(a0) * r, z0), V(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r, z0), V(cx, cy, z1), [i * us, 0], [(i + 1) * us, 0], [(i + 0.5) * us, r * 2.4], colr); } }
+function ring(cx, cy, r, n) { const p = []; for (let i = 0; i < n; i++) { const a = i / n * 6.2832; p.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return p; }
+function dome(B, cx, cy, r, z0, colr) { const n = 14, m = 6; const P = (i, j) => { const a = i / n * 6.2832, b = j / m * Math.PI / 2; return V(cx + Math.cos(a) * Math.cos(b) * r, cy + Math.sin(a) * Math.cos(b) * r, z0 + Math.sin(b) * r); }; for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) quad(B, P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), Z2, Z2, Z2, Z2, colr); }
+function flatTop(pts, z, colr) { const tr = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const [a, b, c] of tr) tri(TRIM, V(...pts[a], z), V(...pts[b], z), V(...pts[c], z), Z2, Z2, Z2, colr); }
+function worship(o, pts, base, plinthTop, top, wc, rc, noTower) {   // church, mosque or tiered temple roof over the mapped outline; noTower: OpenStreetMap maps the tower beside it (18 Nov 2026)
+  if (LMK === 'mosque') {
+    flatTop(pts, top, DARK); for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; quad(TRIM, V(x1, y1, top), V(x2, y2, top), V(x2, y2, top + 0.6), V(x1, y1, top + 0.6), Z2, Z2, Z2, Z2, wc); }
+    dome(TRIM, o.cx, o.cy, Math.min(o.W, o.L) * 0.72, top + 0.4, { r: 0.55, g: 0.55, b: 0.52 });
+    if (noTower) return;
+    const mx = o.cx + o.ux * (o.L + 1.6) - o.uy * (o.W - 1), my = o.cy + o.uy * (o.L + 1.6) + o.ux * (o.W - 1), mh = top + 12 + Math.min(10, o.L);
+    walls(ring(mx, my, 1.25, 10), base, plinthTop, mh, 6, wc, 'tower'); box(TRIM, mx, my, mh - 4, mh - 3.6, 1.6, { r: 0.6, g: 0.6, b: 0.57 }); flatTop(ring(mx, my, 1.25, 10), mh, DARK); coneB(TRIM, mx, my, 1.3, mh, mh + 3.2, 10, { r: 0.4, g: 0.42, b: 0.44 }, 0);
+    return;
+  }
+  if (LMK === 'tiered') { let e = top, oo = { ...o }; for (let k = 0; k < 3; k++) { roofHF(oo, e, 1.4, 32, 'hip', { buf: ROOF, colr: rc, curve: 1.2, lift: 0.4 }); oo = shrink(oo, Math.min(oo.W, oo.L) * 0.25); e += 2.4; } return; }
+  // church or chapel: a steep gable over the nave and a tower at one end with a spire, a pyramid (campanile) or a small bellcote (chapel)
+  roofHF(o, top, 0.4, 48, 'gable', { buf: ROOF, colr: rc, gableColr: wc });
+  if (noTower) return;   // no invented tower where the mapped one stands beside the church (double towers, accuracy review)
+  if (o.L < 4 || (LMK === 'chapel' && o.L < 9)) { const bx = o.cx + o.ux * (o.L - 0.6), by = o.cy + o.uy * (o.L - 0.6), z = top + o.W * Math.tan(48 * Math.PI / 180); box(WALL, bx, by, z - 0.6, z + 2.2, 0.7, wc); coneB(ROOF, bx, by, 1.0, z + 2.2, z + 3.6, 4, rc, 0.5); return; }
+  const tw = Math.min(Math.max(o.W * 1.1, 3.2), 6), hw = tw / 2, tx = o.cx + o.ux * (o.L + hw - 0.4), ty = o.cy + o.uy * (o.L + hw - 0.4);
+  const th = top + (LMK === 'campanile' ? 9 : 11) + Math.min(10, o.L * 0.4);
+  walls([[tx - o.ux * hw + o.uy * hw, ty - o.uy * hw - o.ux * hw], [tx + o.ux * hw + o.uy * hw, ty + o.uy * hw - o.ux * hw], [tx + o.ux * hw - o.uy * hw, ty + o.uy * hw + o.ux * hw], [tx - o.ux * hw - o.uy * hw, ty - o.uy * hw + o.ux * hw]], base, plinthTop, th, Math.max(3, Math.round((th - plinthTop) / 3.6)), wc, 'tower');
+  if (LMK === 'campanile') roofHF({ cx: tx, cy: ty, ux: o.ux, uy: o.uy, L: hw, W: hw }, th, 0.25, 28, 'hip', { buf: ROOF, colr: rc, fascia: 0.3, capH: 0.01, capW: 0.01 });
+  else coneB(ROOF, tx, ty, hw * 1.2, th, th + tw * 2.6, 8, rc, 0.6);
+}
+function roundHut(pts, base, wc) {   // round house: a drum of mud or plaster under a conical thatch with a wide eave
+  let cx = 0, cy = 0, A = 0; for (const [x, y] of pts) { cx += x; cy += y; } cx /= pts.length; cy /= pts.length;
+  for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; A += x1 * y2 - x2 * y1; }
+  const r = Math.max(1.5, Math.sqrt(Math.abs(A) / 2 / Math.PI)), g = gh(cx, cy), top = g + 2.3 + rnd() * 0.4;
+  walls(ring(cx, cy, r, 12), base, g + 0.15, top, 1, wc, 0);
+  coneB(THATCH, cx, cy, r + 0.75, top - 0.25, top + r * 1.05 + 0.6, 14, col([158, 138, 98]), 1.2);
+}
+// hero landmark (Blender, 19 Nov 2026): its ground is left to it, so no generated house, tree, shrub or stone stands inside the mask
+if (q.has('nolmk')) delete D.lmk;   // review switch: the village as generated without its hero landmark
+const LMP = ((D.lmk && D.lmk.mask) || []).map(p => p.flatMap(([x, y]) => [x * 4, y * 4]));   // same x4 fixed point as the pack's outlines
+const inLM = (x, y) => LMP.some(f => inPolyQ(x, y, f));
+function inPolyQ(x, y, f) { let c = false; for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) { const xi = f[i] / 4, yi = f[i + 1] / 4, xj = f[j] / 4, yj = f[j + 1] / 4; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+let nNoTower = 0; const MAPPED_TOWERS =D.b.filter(b => b[3] === 3).map(([f]) => { let x = 0, y = 0; for (let i = 0; i < f.length; i += 2) { x += f[i] / 4; y += f[i + 1] / 4; } return [x / (f.length / 2), y / (f.length / 2)]; });
+let BI = 0;
+for (let [flat, hMapped, lv, kind] of D.b) {
+  BI++; if (busy()) await breathe(20 + 48 * BI / D.b.length);
+  let pts = []; for (let i = 0; i < flat.length; i += 2) pts.push([flat[i] / 4, flat[i + 1] / 4]);
+  if (pts.length < 3) continue;
+  let A = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; A += x1 * y2 - x2 * y1; }
+  if (A < 0) pts.reverse(); A = Math.abs(A) / 2; if (A < 6) continue;
+  let gmin = 1e9, gmax = -1e9; for (const [x, y] of pts) { const h = gh(x, y); gmin = Math.min(gmin, h); gmax = Math.max(gmax, h); }
+  const TOWER = kind === 3; if (TOWER) kind = 0;
+  if (!kind && !TOWER && S.round_share && A < 80) { const oq = obb(pts); if (oq.L / Math.max(0.5, oq.W) < 1.35 && (pts.length >= 7 || rnd() < S.round_share)) { roundHut(pts, gmin - 0.4, col(pick(S.walls))); nB++; continue; } }
+  const STILT = !kind && !TOWER && S.stilts && rnd() < S.stilts;   // houses on posts (stilt_timber)
+  const floors = TOWER ? Math.max(4, Math.round((hMapped > 0 ? hMapped : 15) / 3.6)) : kind ? 1 : lv > 0 ? Math.min(4, lv) : hMapped > 0 ? Math.max(1, Math.round(hMapped / 3)) : A < 30 ? 1 : pick([[1, S.floors[0]], [2, S.floors[1]], [3, S.floors[2] || 0.0001]]);
+  const fh = TOWER ? (hMapped > 0 ? hMapped * 0.85 / floors : 3.6) : kind ? 5.2 : S.floor_h;
+  const base = gmin - 0.4, plinthTop = gmax + (kind ? 1.0 : STILT ? S.stilt_h || 1.8 : 0.45), top = plinthTop + floors * fh;
+  const wc = TOWER ? col([158, 148, 132]) : kind ? col([206, 188, 156]) : col(pick(S.walls)), rc = kind ? col([104, 108, 116]) : col(pick(S.roofs).map(v => Math.min(255, v * 1.22)));   // tiles read darker than their colour under the course shadows
+  walls(pts, STILT ? plinthTop - 0.35 : base, plinthTop, top, floors, wc, TOWER ? 'tower' : kind);
+  if (STILT) { for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; box(TRIM, x1, y1, gmin - 0.3, plinthTop - 0.3, 0.13, POST); if (Math.hypot(x2 - x1, y2 - y1) > 4) box(TRIM, (x1 + x2) / 2, (y1 + y2) / 2, gmin - 0.3, plinthTop - 0.3, 0.13, POST); } flatTop(pts, plinthTop - 0.36, POST); }
+  const o = obb(pts), fill = A / o.area;
+  if (kind === 1 && LMK !== 'temple') { worship(o, pts, base, plinthTop, top, wc, col(pick(S.roofs).map(v => Math.min(255, v * 1.22))), MAPPED_TOWERS.some(([x, y]) => Math.hypot(x - o.cx, y - o.cy) < o.L + 10) && ++nNoTower > 0); nB++; nLand++; continue; }
+  let type = TOWER ? 'tower' : kind ? 'irimoya' : pick(S.types);
+  if (type === 'tower' && fill > 0.6) {
+    roofHF(o, top, 0.35, 42, 'hip', { buf: ROOF, colr: rc, curve: 1, fascia: 0.3, capH: 0.01, capW: 0.01 });
+  } else if (fill > 0.72 && o.W < 22 && type !== 'flat') {
+    if (kind === 2) {   // pagoda: curved tiers on a slimming body
+      let e = top; let oo = { ...o };
+      for (let k = 0; k < 5; k++) { roofHF(oo, e, 1.6, 22, 'hip', { buf: ROOF, colr: rc, curve: 1.6, lift: 0.8 }); oo = shrink(oo, 0.3); e += 3.2; }
+    } else if (kind === 1) {   // temple hall: deep curved eaves, a skirt roof, ridge ornaments
+      const wTop = roofHF(o, top, 2.4, 33, 'irimoya', { buf: ROOF, colr: rc, curve: 1.7, lift: o.W * 0.22, fascia: 0.45, shibi: true, capH: 0.6, capW: 0.45, gableColr: wc });
+      if (o.W > 3.5) roofHF({ ...o }, top - 2.4, 3.2, 16, 'hip', { buf: ROOF, colr: rc, curve: 1.3, lift: o.W * 0.12, fascia: 0.35, capH: 0.01, capW: 0.01 });
+    } else if (type === 'thatch') {
+      roofHF(o, top, 0.9, 50, EAST ? 'irimoya' : 'hip', { buf: THATCH, colr: col([168, 150, 112]), curve: 1, fascia: 0.65, fasciaColr: { r: 0.32, g: 0.27, b: 0.19 }, capH: 0.5, capW: 0.6, gableColr: wc });
+    } else {
+      const mode = type === 'upturned' ? 'irimoya' : type, ov = S.overhang * (EAST ? 1 : 0.8);
+      roofHF(o, top, ov, S.pitch[0] + rnd() * (S.pitch[1] - S.pitch[0]), mode, { buf: ROOF, colr: rc, curve: EAST ? 1.35 : 1, lift: EAST ? o.W * 0.07 : 0, gableColr: wc });
+    }
+  } else {   // irregular outline: flat roof with a coping
+    const flatPts = pts.map(([x, y]) => new THREE.Vector2(x, y)), tr = THREE.ShapeUtils.triangulateShape(flatPts, []);
+    for (const [a, b, c] of tr) tri(TRIM, V(...pts[a], top), V(...pts[b], top), V(...pts[c], top), Z2, Z2, Z2, DARK);
+    for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; quad(TRIM, V(x1, y1, top), V(x2, y2, top), V(x2, y2, top + 0.5), V(x1, y1, top + 0.5), Z2, Z2, Z2, Z2, DARK); }
+  }
+  if (TOWER) nLand++;
+  if (!kind && !TOWER && rnd() < 0.35) { const o2 = obb(pts), sd = rnd() < 0.5 ? 1 : -1, d = o2.W + 2.5 + rnd() * 2, a = (rnd() - 0.5) * 1.6 * o2.L;   // a garden tree beside the house
+    GARDEN.push([o2.cx + o2.ux * a - o2.uy * d * sd, o2.cy + o2.uy * a + o2.ux * d * sd]); }
+  nB++; if (kind) nLand++;
+}
+await breathe(68);
+// ---------- town walls ----------
+for (const [flat, wh] of D.walls || []) {
+  const pts = []; for (let i = 0; i < flat.length; i += 2) pts.push([flat[i] / 4, flat[i + 1] / 4]);
+  const T2 = 1.0, stone = col([150, 140, 124]), [s0, s1] = UVC(3);
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], L = Math.hypot(x2 - x1, y2 - y1); if (L < 0.3) continue;
+    const nx = -(y2 - y1) / L * T2, ny = (x2 - x1) / L * T2, n = Math.max(1, Math.round(L / 2.6));
+    for (let k = 0; k < n; k++) {
+      const a = k / n, b = (k + 1) / n, xa = x1 + (x2 - x1) * a, ya = y1 + (y2 - y1) * a, xb = x1 + (x2 - x1) * b, yb = y1 + (y2 - y1) * b;
+      const ga = gh(xa, ya), gb = gh(xb, yb);
+      for (const sd of [1, -1]) {
+        for (let band = 0; band < 3; band++) {
+          const z0 = band / 3, z1 = (band + 1) / 3;
+          quad(WALL, V(xa + nx * sd, ya + ny * sd, ga - 0.6 + (wh + 0.6) * z0), V(xb + nx * sd, yb + ny * sd, gb - 0.6 + (wh + 0.6) * z0), V(xb + nx * sd, yb + ny * sd, gb - 0.6 + (wh + 0.6) * z1), V(xa + nx * sd, ya + ny * sd, ga - 0.6 + (wh + 0.6) * z1), [s0, 0], [s1, 0], [s1, 1], [s0, 1], stone);
+        }
+      }
+      quad(TRIM, V(xa + nx, ya + ny, ga + wh), V(xb + nx, yb + ny, gb + wh), V(xb - nx, yb - ny, gb + wh), V(xa - nx, ya - ny, ga + wh), Z2, Z2, Z2, Z2, { r: 0.42, g: 0.39, b: 0.34 });
+      if (k % 2 === 0) {   // a merlon on the outer edge every other step
+        const mx = (xa + xb) / 2 + nx * 0.7, my = (ya + yb) / 2 + ny * 0.7, gm = (ga + gb) / 2 + wh, ux = (x2 - x1) / L * 0.6, uy = (y2 - y1) / L * 0.6, px = nx * 0.3, py = ny * 0.3;
+        const c = [[mx - ux - px, my - uy - py], [mx + ux - px, my + uy - py], [mx + ux + px, my + uy + py], [mx - ux + px, my - uy + py]];
+        for (let q = 0; q < 4; q++) { const [ax, ay] = c[q], [bx, by] = c[(q + 1) % 4]; quad(WALL, V(ax, ay, gm), V(bx, by, gm), V(bx, by, gm + 1.1), V(ax, ay, gm + 1.1), [s0, 0], [s1, 0], [s1, 0.4], [s0, 0.4], stone); }
+        quad(TRIM, V(...c[0], gm + 1.1), V(...c[1], gm + 1.1), V(...c[2], gm + 1.1), V(...c[3], gm + 1.1), Z2, Z2, Z2, Z2, { r: 0.42, g: 0.39, b: 0.34 });
+      }
+    }
+  }
+}
+function mesh(B, mat) {
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(B.p.view(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(B.n.view(), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(B.uv.view(), 2)); g.setAttribute('color', new THREE.BufferAttribute(B.c.view(), 3));
+  if (mat && mat.userData && mat.userData.ds) g.setAttribute('uv1', new THREE.BufferAttribute(LOOK.detailUV(B, mat.userData.ds), 2));
+  if (q.has('debug')) { let s = 0; const P = B.p.a ? B.p.a : B.p, N = B.p.n != null ? B.p.n : B.p.length; for (let i = 0; i < N; i += 7) s = (s + Math.fround(P[i]) * (i % 13 + 1)) % 1e9; window.__geo = ((window.__geo || 0) + s + N) % 1e9; (window.__geoList = window.__geoList || []).push([N, Math.round(s), (mat && (mat.name || mat.type)) || '']); }   // development only: a checksum of the generated geometry
+  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; scene.add(m); const n = B.p.length / 9;
+  releaseCPU(g); B.p = B.n = B.uv = B.c = null; return n;   // the build lists are no longer needed (21 Nov 2026: memory on phones)
+}
+// once the geometry is on the graphics card, its copy in script memory can go: nothing in this view reads it back (labels and the
+// tour use the height maps), and bounds are computed before (21 Nov 2026: Óbidos held about 250 MB of script memory on a phone)
+function releaseCPU(g) { g.computeBoundingSphere(); g.computeBoundingBox(); (releaseCPU.list = releaseCPU.list || []).push(g); }   // freed after the warm-up (node renderer: no onUpload); the list lives on the function, which exists before the first call
+const WIN = TSL.uniform(0);   // window light of the mood
+const wallMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, side: THREE.DoubleSide });
+{ const wt = TSL.texture(WALLTEX), vc = TSL.attribute('color', 'vec3'); wallMat.colorNode = TSL.vec4(wt.rgb.mul(TSL.mix(TSL.vec3(1), vc, wt.a)), 1);   // only plaster and boards take the house colour
+  const cell = TSL.floor(TSL.positionWorld.div(TSL.vec3(2.1, 2.7, 2.1))), lit = TSL.step(0.45, TSL.fract(TSL.sin(TSL.dot(cell, TSL.vec3(12.9898, 78.233, 37.719))).mul(43758.5453)));
+  wallMat.emissiveNode = TSL.texture(WINTEX).rgb.mul(lit).mul(WIN); }
+if (LOOK.on) LOOK.wallLook(wallMat);
+let tris = mesh(WALL, wallMat); await breathe(69);
+await breathe(70);
+tris += mesh(ROOF, LOOK.on ? LOOK.roofMat() : new THREE.MeshStandardMaterial({ map: TILETEX, vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }));
+tris += mesh(THATCH, new THREE.MeshStandardMaterial({ map: THATCHTEX, vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
+tris += mesh(TRIM, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+
+await breathe(72);
+// ---------- trees: cedars and broadleaf clumps in mapped woods, garden trees by the houses; all sway ----------
+function inPoly(x, y, f) { let c = false; for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) { const xi = f[i] / 4, yi = f[i + 1] / 4, xj = f[j] / 4, yj = f[j + 1] / 4; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+const spots = [];
+for (const f of D.w) {
+  if (busy()) await breathe(74);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let i = 0; i < f.length; i += 2) { x0 = Math.min(x0, f[i] / 4); x1 = Math.max(x1, f[i] / 4); y0 = Math.min(y0, f[i + 1] / 4); y1 = Math.max(y1, f[i + 1] / 4); }
+  const want = Math.min(3200, (x1 - x0) * (y1 - y0) / 38);
+  for (let k = 0; k < want && spots.length < (PHONE ? 9000 : 16000); k++) { const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0); if (Math.abs(x) < D.half + 150 && Math.abs(y) < D.half + 150 && inPoly(x, y, f)) spots.push([x, y, rnd() < (['tropical', 'palm', 'savanna'].includes(S.vegetation) ? 0 : 0.45) ? 1 : 0]);   /* no conifers in tropical or savanna woods */ }
+}
+for (const g of GARDEN) spots.push([g[0], g[1], 0, 1]);
+if (LMP.length) for (let i = spots.length; i--;) if (inLM(spots[i][0], spots[i][1])) spots.splice(i, 1);   // no trees inside the landmark's ground
+// mask at 2.5 m: red = building, road or water (nothing grows), green = mapped wood, blue = mapped field
+await breathe(78);
+const MK = await (async () => {   // drawn in steps (21 Nov 2026): a software canvas, slow on phones
+  if (!LCN) return null;
+  const sz = LCN.size, n = Math.round(sz / 2.5), c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true });
+  const mx = v => (v / 4 + sz / 2) / sz * n, my = v => (sz / 2 - v / 4) / sz * n, pl = (f, close = true) => { g.beginPath(); for (let i = 0; i < f.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, mx(f[i]), my(f[i + 1])); if (close) g.closePath(); };
+  g.globalCompositeOperation = 'lighter';
+  g.fillStyle = '#00ff00'; for (const f of D.w) { pl(f); g.fill(); }
+  g.fillStyle = '#0000ff'; for (const [f] of D.f) { pl(f); g.fill(); }
+  g.fillStyle = g.strokeStyle = '#ff0000'; g.lineCap = g.lineJoin = 'round';
+  for (const [f] of D.b) { if (busy()) await breathe(78); pl(f); g.fill(); g.lineWidth = 2.5 / 2.5 * 2; g.stroke(); }
+  for (const f of LMP) { pl(f); g.fill(); }   // the landmark's ground: no land-cover trees, shrubs or stones
+  await breathe(78);
+  for (const [f, w] of D.r) { pl(f, false); g.lineWidth = (w + 1.5) / 2.5; g.stroke(); }
+  for (const c of WF) { if (c.kind === 4) continue; if (c.line) { pl(c.f, false); g.lineWidth = Math.max(3, c.w + 2) / 2.5; g.stroke(); } else { g.beginPath(); ringTo(g, c.f, mx, my); for (const r of c.holes) ringTo(g, r, mx, my); g.fill('evenodd'); } }   // water by its width; trees may stand in a dry bed
+  await breathe(78);
+  const d = g.getImageData(0, 0, n, n).data;
+  return (x, y) => { const i = Math.floor((x + sz / 2) / sz * n), j = Math.floor((sz / 2 - y) / sz * n); if (i < 0 || j < 0 || i >= n || j >= n) return 255; const o = (j * n + i) * 4; return (d[o] > 90 ? 1 : 0) | (d[o + 1] > 90 ? 2 : 0) | (d[o + 2] > 90 ? 4 : 0); };
+})();
+await breathe(79);
+let lcTrees = 0;
+if (LCN && MK) {   // WorldCover tree cover the map leaves out: orchards, hedges, palm groves, woods without a mapped outline
+  const n = LCN.n, cell = LCN.size / n, lim = D.half + 150, CED = TROP || DRY > 0.5 ? 0 : S.name === 'alpine' || /^D.[cd]/.test(KG) ? 0.85 : 0.45, LCMAX = PHONE ? 3500 : 7000;   /* mountain forest is conifer; a cap keeps the frame rate (lower on phones) */
+  let cand = 0; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (LCN.a[j * n + i] === 10 && Math.abs(-LCN.size / 2 + (i + 0.5) * cell) < lim && Math.abs(LCN.size / 2 - (j + 0.5) * cell) < lim) cand++;
+  const pr = Math.min(0.34, LCMAX / Math.max(1, cand), Math.max(0, (PHONE ? 9000 : 16000) - spots.length) / Math.max(1, cand));   // even thinning, so the cap never empties one side
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    if (LCN.a[j * n + i] !== 10 || rnd2() > pr) continue;
+    const x = -LCN.size / 2 + (i + rnd2()) * cell, y = LCN.size / 2 - (j + rnd2()) * cell;
+    if (Math.abs(x) > lim || Math.abs(y) > lim || MK(x, y) & 3) continue;
+    spots.push([x, y, rnd2() < CED ? 1 : 0, 0, HOTDESERT ? 1 : 0]); lcTrees++;
+  }
+}
+await breathe(80);
+const time = { value: 0 };
+const sway = m => { const ip = TSL.attribute('iph', 'vec2'), k = TSL.max(TSL.positionLocal.y.add(1), 0), t = TSL.time;
+  m.positionNode = TSL.positionLocal.add(TSL.vec3(TSL.sin(t.mul(1.1).add(ip.x.mul(0.07)).add(ip.y.mul(0.05))).mul(0.05).mul(k), 0, TSL.cos(t.mul(0.9).add(ip.y.mul(0.06))).mul(0.04).mul(k))); return m; };
+function mergeGeoms(gs) { const out = new THREE.BufferGeometry(), p = [], n = []; for (const g of gs) { const ng = g.index ? g.toNonIndexed() : g; p.push(...ng.attributes.position.array); n.push(...ng.attributes.normal.array); } out.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); return out; }
+const clump = mergeGeoms([[0, 0, 0, 1], [0.7, -0.25, 0.3, 0.7], [-0.6, -0.15, -0.35, 0.75], [0.1, 0.55, -0.2, 0.6]].map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 0).scale(1.08, 1.08, 1.08).translate(x, y, z)));   /* 80 triangles a crown instead of 320 (18 Nov 2026: land-cover trees doubled the count) */
+const cone = mergeGeoms([[0, 1, 1.4], [0.75, 0.78, 1.2], [1.4, 0.52, 1.0]].map(([y, r, h]) => new THREE.ConeGeometry(r, h, 7).translate(0, y, 0)));
+const leafM = sway(LOOK.on ? LOOK.leafMat() : new THREE.MeshStandardNodeMaterial({ roughness: 0.95, flatShading: true })), cedarM = sway(LOOK.on ? LOOK.firMat() : new THREE.MeshStandardNodeMaterial({ roughness: 1, flatShading: true }));
+const broad = spots.filter(s => !s[2]), ced = spots.filter(s => s[2]);
+const crown = new THREE.InstancedMesh(LOOK.on ? LOOK.leafCards() : clump, leafM, broad.length), cedar = new THREE.InstancedMesh(LOOK.on ? LOOK.firCards() : cone, cedarM, ced.length);
+const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.26, 1, 5), new THREE.MeshStandardMaterial({ color: '#4a3a2a' }), spots.length);
+const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), tint = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+let ti = 0;
+const PALM0 = S.vegetation === 'tropical' || S.vegetation === 'palm' || HOTDESERT, ACACIA = S.vegetation === 'savanna';   // hot deserts: date palms (18 Nov 2026)   // 17 Nov 2026
+broad.forEach(([x, y, , garden, palm], i) => {
+  const PALM = PALM0 || !!palm;
+  const s = (garden ? 1.6 : 2.2) + rnd() * 1.8, g = gh(x, y); Q.setFromAxisAngle(up, rnd() * 6.28);
+  if ((PALM && (garden || palm || HOTDESERT || rnd() < 0.35)) || ACACIA) {   // palm: tall thin trunk, flat crown of fronds; acacia: short trunk, wide flat crown
+    const h = PALM ? 6 + rnd() * 5 : 2.6 + rnd() * 1.5, cs = PALM ? s * 1.1 : s * 1.5;
+    M4.compose(new THREE.Vector3(x, g + h + 0.3, -y), Q, new THREE.Vector3(cs, cs * (PALM ? 0.32 : 0.38), cs)); crown.setMatrixAt(i, M4);
+    crown.setColorAt(i, tint.setHSL(PALM ? 0.26 + rnd() * 0.05 : 0.2 + rnd() * 0.05, PALM ? 0.5 : 0.32, PALM ? 0.16 + rnd() * 0.05 : 0.14 + rnd() * 0.05));
+    M4.compose(new THREE.Vector3(x, g + h / 2, -y), Q, new THREE.Vector3(PALM ? 0.75 : 1, h, PALM ? 0.75 : 1)); trunk.setMatrixAt(ti++, M4);
+    return;
+  }
+  M4.compose(new THREE.Vector3(x, g + 2.2 + s, -y), Q, new THREE.Vector3(s, s * (0.8 + rnd() * 0.4), s)); crown.setMatrixAt(i, M4);
+  crown.setColorAt(i, tint.setHSL(0.21 + rnd() * 0.08, 0.38 + rnd() * 0.14, 0.12 + rnd() * 0.07));
+  M4.compose(new THREE.Vector3(x, g + 1.3, -y), Q, new THREE.Vector3(1, 2.6, 1)); trunk.setMatrixAt(ti++, M4);
+});
+await breathe(82);
+ced.forEach(([x, y], i) => {
+  const s = 2.2 + rnd() * 1.4, hgt = s * (3.6 + rnd() * 1.6), g = gh(x, y); Q.setFromAxisAngle(up, rnd() * 6.28);
+  M4.compose(new THREE.Vector3(x, g + 2.6 + hgt * 0.33, -y), Q, new THREE.Vector3(s, hgt / 2.4, s)); cedar.setMatrixAt(i, M4);
+  cedar.setColorAt(i, tint.setHSL(0.31 + rnd() * 0.05, 0.3, 0.07 + rnd() * 0.04));
+  M4.compose(new THREE.Vector3(x, g + 1.3, -y), Q, new THREE.Vector3(1.2, 2.6, 1.2)); trunk.setMatrixAt(ti++, M4);
+});
+for (const m of [crown, cedar]) m.castShadow = m.receiveShadow = true;
+for (const im of [crown, cedar]) { const a = new Float32Array(Math.max(1, im.count) * 2); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, M4); a[2 * i] = M4.elements[12]; a[2 * i + 1] = M4.elements[14]; } im.geometry.setAttribute('iph', new THREE.InstancedBufferAttribute(a, 2)); }
+scene.add(crown, cedar, trunk);
+await breathe(84);
+// ---------- ground cover by land cover: shrubs and stones between the houses and across open ground (18 Nov 2026) ----------
+let nShrub = 0, nStone = 0;
+if (LCN && MK) {
+  const SH = { 20: 1.3, 30: 0.1 + 0.25 * DRY, 60: 0.07, 90: 0.45, 100: 0.1, 50: 0.06, 10: 0.12 }, ST = { 60: 0.55, 30: 0.12 * DRY, 20: 0.15, 100: 0.35, 50: 0.03 };
+  const sh = [], st = [], n = LCN.n, cell = LCN.size / n, lim = D.half + 150;
+  let eSh = 0, eSt = 0; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = LCN.a[j * n + i]; if (Math.abs(-LCN.size / 2 + i * cell) <= lim && Math.abs(LCN.size / 2 - j * cell) <= lim) { eSh += SH[k] || 0; eSt += ST[k] || 0; } }
+  const fSh = Math.min(1, 12000 / Math.max(1, eSh)), fSt = Math.min(1, 8000 / Math.max(1, eSt));   // even thinning: a cap never leaves one side bare
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const k = LCN.a[j * n + i], x0 = -LCN.size / 2 + i * cell, y0 = LCN.size / 2 - j * cell;
+    if (Math.abs(x0) > lim || Math.abs(y0) > lim) continue;
+    for (let r = (SH[k] || 0) * fSh + rnd2(); r >= 1 && sh.length < (PHONE ? 6000 : 14000); r--) { const x = x0 + rnd2() * cell, y = y0 - rnd2() * cell; if (!(MK(x, y) & 5)) sh.push([x, y, k]); }
+    for (let r = (ST[k] || 0) * fSt + rnd2(); r >= 1 && st.length < (PHONE ? 4000 : 9000); r--) { const x = x0 + rnd2() * cell, y = y0 - rnd2() * cell; if (!(MK(x, y) & 1)) st.push([x, y, k]); }
+  }
+  const shM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), sh.length);
+  const stM = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), st.length);
+  const SHC = mixC(hex(TROP ? '#3f6a2c' : '#4f6233'), hex('#7a7550'), DRY), STC = mixC(hex('#8a857c'), hex('#b49c78'), DRY);
+  sh.forEach(([x, y, k], i) => {
+    const w = (k === 20 ? 0.8 : 0.55) + rnd2() * 0.9, h = w * (0.55 + rnd2() * 0.35); Q.setFromAxisAngle(up, rnd2() * 6.28);
+    M4.compose(new THREE.Vector3(x, gh(x, y) + h * 0.55, -y), Q, new THREE.Vector3(w, h, w * (0.8 + rnd2() * 0.4))); shM.setMatrixAt(i, M4);
+    const v = 0.78 + rnd2() * 0.4; shM.setColorAt(i, tint.setRGB(SHC[0] * v / 255, SHC[1] * v / 255, SHC[2] * v / 255, THREE.SRGBColorSpace));
+  });
+  st.forEach(([x, y], i) => {
+    const w = 0.25 + rnd2() * rnd2() * 1.1; Q.setFromEuler(new THREE.Euler(rnd2(), rnd2() * 6.28, rnd2()));
+    M4.compose(new THREE.Vector3(x, gh(x, y) + w * 0.15, -y), Q, new THREE.Vector3(w, w * (0.45 + rnd2() * 0.3), w * (0.7 + rnd2() * 0.5))); stM.setMatrixAt(i, M4);
+    const v = 0.72 + rnd2() * 0.45; stM.setColorAt(i, tint.setRGB(STC[0] * v / 255, STC[1] * v / 255, STC[2] * v / 255, THREE.SRGBColorSpace));
+  });
+  for (const m of [shM, stM]) { m.receiveShadow = true; m.castShadow = false; scene.add(m); }
+  nShrub = sh.length; nStone = st.length; tris += nShrub * 20 + nStone * 36;
+}
+tris += broad.length * 80 + ced.length * 42;
+
+await breathe(90);
+// ---------- mist over the low ground and drifting pollen near the viewer ----------
+const mistTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+const mists = [];
+for (let k = 0; k < 26; k++) {
+  const x = (rnd() - 0.5) * D.half * 2.2, y = (rnd() - 0.5) * D.half * 2.2, s = 180 + rnd() * 260;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s * 0.6), new THREE.MeshBasicMaterial({ map: mistTex, transparent: true, depthWrite: false, opacity: 0.32, color: '#eef2f2' }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, gh(x, y) + 6 + rnd() * 10, -y); m.userData.v = 0.6 + rnd(); scene.add(m); mists.push(m);
+}
+const NP = 1600, pp = new Float32Array(NP * 3); for (let i = 0; i < NP * 3; i++) pp[i] = (rnd() - 0.5) * 160;
+const pollen = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pp, 3)), new THREE.PointsMaterial({ color: '#fff8e8', size: 0.22, transparent: true, opacity: 0.6, depthWrite: false }));
+scene.add(pollen); pollen.visible = false;   // WebGPU points are one pixel: the motes read as dark specks
+
+await breathe(92);
+// ---------- sea and lakes ----------
+let WATER = null;
+// a lake that lies below the village's lowest ground cannot be seen: it is not drawn (21 Nov 2026: 16 older packs carry a 'lake' at 0 m,
+// e.g. Schiltach at 322 m, and the water's material and environment map cost the most on phones for nothing)
+let tMinRel = Infinity; for (let i = 0; i < TN.a.length; i++) if (TN.a[i] < tMinRel) tMinRel = TN.a[i];
+tMinRel = tMinRel / 10 + TN.base - BASE;
+const SEA_SHOWN = D.sea && !(D.sea.mode === 'lake' && D.sea.level - BASE < tMinRel - 2);
+const PMG = (SEA_SHOWN || SKIN) && !PHONE ? new THREE.PMREMGenerator(renderer) : null; let envRT = null;   // one generator; the previous map is freed on each mood
+if (SEA_SHOWN) {
+  const nc = document.createElement('canvas'); nc.width = nc.height = 256; const ng = nc.getContext('2d'), im = ng.createImageData(256, 256);
+  const [sx, sy] = waveSlopes(256);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const i = (y * 256 + x) * 4, a = sx[y * 256 + x] * 1.9, b = sy[y * 256 + x] * 1.9; im.data[i] = 128 + 30 * a + rnd() * 10; im.data[i + 1] = 128 + 30 * b + rnd() * 10; im.data[i + 2] = 255; im.data[i + 3] = 255; }
+  ng.putImageData(im, 0, 0); const nt = new THREE.CanvasTexture(nc); nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.repeat.set(220, 220);
+  const wmat = PHONE ? new THREE.MeshStandardMaterial({ color: col(D.sea.colour), roughness: 0.3, metalness: 0.0, normalMap: nt, normalScale: new THREE.Vector2(0.22, 0.22), transparent: true, opacity: 0.96 })
+    : new THREE.MeshPhysicalMaterial({ color: col(D.sea.colour), roughness: 0.28, metalness: 0.0, normalMap: nt, normalScale: new THREE.Vector2(0.22, 0.22), envMapIntensity: 0.45, transparent: true, opacity: 0.96 });   // the environment map comes with the first mood
+  const LAKE = D.sea.mask && LCN;   // a lake is drawn only where the satellite sees water (accuracy review, 18 Nov 2026); the sea runs to the horizon
+  if (LAKE) {
+    const n = LCN.n, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), im = g.createImageData(n, n);
+    for (let i = 0; i < n * n; i++) { const w = LCN.a[i] === 80 || LCN.a[i] === 0 ? 255 : 0; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = w; im.data[i * 4 + 3] = 255; }
+    g.putImageData(im, 0, 0); const big = document.createElement('canvas'); big.width = big.height = 1024; const bg = big.getContext('2d'); bg.imageSmoothingEnabled = true; bg.imageSmoothingQuality = 'high'; bg.drawImage(c, 0, 0, 1024, 1024);
+    wmat.alphaMap = new THREE.CanvasTexture(big); wmat.transparent = true; wmat.opacity = 0.97; nt.repeat.set(220 * LCN.size / 16000, 220 * LCN.size / 16000);
+  }
+  const wm = new THREE.Mesh(new THREE.PlaneGeometry(LAKE ? LCN.size : 16000, LAKE ? LCN.size : 16000), wmat); wm.rotation.x = -Math.PI / 2; wm.position.y = D.sea.level - BASE + 0.15; wm.receiveShadow = true; scene.add(wm);
+  window.procWater = wm; WATER = wmat;
+}
+await breathe(94);
+// ---------- view ----------
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.maxPolarAngle = 1.45;
+const cy0 = gh(0, 0); controls.target.set(0, cy0, 0); camera.position.set(-380, cy0 + 260, 420);
+if (D.view) { controls.target.set(D.view.target[0], D.view.target[1] - BASE, D.view.target[2]); camera.position.set(D.view.cam[0], D.view.cam[1] - BASE, D.view.cam[2]); }   // the village's chosen first view
+const tallK = () => innerWidth / innerHeight < 1 ? Math.min(1.9, Math.pow(innerHeight / innerWidth, 0.6)) : 1;   // portrait screens (21 Nov 2026)
+const fitTall = (tgt, cam) => cam.clone().sub(tgt).multiplyScalar(tallK()).add(tgt);
+const setFov = () => { camera.fov = innerWidth / innerHeight < 1 ? 52 : 42; camera.updateProjectionMatrix(); }; setFov();
+camera.position.copy(fitTall(controls.target, camera.position));
+// moods: every village opens on a clear day; golden hour, dusk and night are one tap away (as viewer.html)
+const MOODS = {
+  day:    { el: 24, az: -128, col: '#ffe2b8', I: 3.1, hemi: 1.0, sky: [7, 1.6], fog: '#c3cdd2', dens: 0.00026, exp: 1.05, win: 0,    mist: 1 },
+  golden: { el: 6,  az: -112, col: '#ffad6a', I: 2.5, hemi: 0.6, sky: [10, 2.6], fog: '#d8b897', dens: 0.0003,  exp: 1.12, win: 0.35, mist: 1.2 },
+  dusk:   { el: -3, az: -108, col: '#8a7aa0', I: 0.0, hemi: 0.32, sky: [4, 1.2], fog: '#3a4152', dens: 0.00034, exp: 1.3, win: 1.0,  mist: 0.6 },
+  night:  { el: -16, az: -100, col: '#8fa3cc', I: 0.32, hemi: 0.16, sky: [2, 0.5], fog: '#0f131b', dens: 0.0003, exp: 1.45, win: 1.25, mist: 0.3 },
+};
+// the day and golden hour take the climate's haze and bounce light: dust in deserts, damp air in the tropics, cool air in the mountains (18 Nov 2026)
+if (DRY >= 0.7) { Object.assign(MOODS.day, { fog: '#d5cab5', dens: 0.0003, col: '#ffe9cc' }); MOODS.golden.fog = '#dcb98f'; }
+else if (TROP) Object.assign(MOODS.day, { fog: '#c2cfc7', dens: 0.00034 });
+else if (COLD) Object.assign(MOODS.day, { fog: '#c4d1dd' });
+Object.assign(MOODS.day, { hemi: 0.85, I: 3.4 });   // a little more shaping light and less flat fill
+hemi.groundColor.set(DRY >= 0.7 ? '#8a7a5a' : TROP ? '#47552f' : '#4d4a36');
+let MOOD = MOODS.day;
+function applyMood(m) {
+  MOOD = m; const sp = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - m.el), THREE.MathUtils.degToRad(m.az));
+  su.sunPosition.value.copy(sp); su.turbidity.value = m.sky[0]; su.rayleigh.value = m.sky[1];
+  const lp = m.el > 2 ? sp : new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(55), THREE.MathUtils.degToRad(m.az + 160));   // moonlight from high up at night
+  sun.position.copy(lp).multiplyScalar(1200).add(controls.target); sun.target.position.copy(controls.target); sun.color.set(m.col); sun.intensity = m.I;
+  hemi.intensity = m.hemi; scene.fog.color.set(m.fog); scene.fog.density = m.dens; renderer.toneMappingExposure = m.exp;
+  WIN.value = m.win; LOOK.mood(m);
+  for (const x of mists) x.material.color.set(m.fog).lerp(new THREE.Color('#eef2f2'), m.el > 0 ? 0.7 : 0.15);   // mist takes the light of the hour
+  pollen.material.opacity = m.el > 0 ? 0.6 : 0.08;
+  if ((WATER || SKIN) && PMG) { const s = new THREE.Scene(); s.add(sky.clone()); const rt = PMG.fromScene(s); if (envRT) envRT.dispose(); envRT = rt; for (const w of [WATER, SKIN]) if (w) { w.envMap = rt.texture; w.envMapIntensity = (m.el > 0 ? 0.45 : 0.2) * (w === SKIN ? 0.6 : 1) * 0.26; } }   // one map at a time (21 Nov 2026: each switch leaked one)
+}
+const moodsEl = document.getElementById('moods');
+for (const k of ['day', 'golden', 'dusk', 'night']) {
+  const b = document.createElement('button'); b.textContent = T[k]; b.setAttribute('aria-pressed', k === 'day');
+  b.onclick = () => { [...moodsEl.children].forEach(x => x.setAttribute('aria-pressed', x === b)); applyMood(MOODS[k]); };
+  moodsEl.appendChild(b);
+}
+const cq = (q.get('cam') || '').split(',').map(Number);   // ?cam=x,height,north,targetX,targetNorth (heights above the ground), for captures
+if (cq.length === 5 && cq.every(isFinite)) { controls.target.set(cq[3], gh(cq[3], cq[4]) + 4, -cq[4]); camera.position.set(cq[0], gh(cq[0], cq[2]) + cq[1], -cq[2]); }
+controls.update();
+
+// ---------- places, guided tour and Wikipedia (the viewer's code, on the generated terrain) ----------
+const PSTR = {
+  en: { places: 'Places', tour: 'Guided tour', stop: 'Stop {0} of {1}', prev: '← Back', next: 'Next →', end: 'End tour', close: 'Close', practices: 'Good practices of the BTV', open: 'Open on the card',
+        walls: 'Town walls: about {0} km', towers: '{0} towers in the model', stay: '{0} places to stay and {1} places to eat or drink mapped in OpenStreetMap',
+        src: 'Names and kinds: OpenStreetMap contributors. Model: illustrative.', wiki: 'From Wikipedia', wikiOther: 'Wikipedia article in {0}', lic: 'text under CC BY-SA 4.0', read: 'Read the article', wdsrc: 'Short description: Wikidata', langs: { en: 'English', fr: 'French', es: 'Spanish', ar: 'Arabic', pt: 'Portuguese', it: 'Italian', de: 'German', ja: 'Japanese', ko: 'Korean', ka: 'Georgian' }, grade: { Strong: 'Proven', Medium: 'Promising', Weak: 'Positive signal' },
+        kind: { town: 'Walled town', village: 'Village', castle: 'Castle', gate: 'Town gate', church: 'Church', mosque: 'Mosque', synagogue: 'Synagogue', worship: 'Place of worship', temple: 'Buddhist temple', shrine: 'Shinto shrine', chapel: 'Chapel', aqueduct: 'Aqueduct', museum: 'Museum', bookshop: 'Bookshop', library: 'Library', pillory: 'Pillory', viewpoint: 'Viewpoint', tower: 'Tower', attraction: 'Monument or attraction' } },
+  fr: { places: 'Lieux', tour: 'Visite guidée', stop: 'Étape {0} sur {1}', prev: '← Retour', next: 'Suivant →', end: 'Terminer la visite', close: 'Fermer', practices: 'Bonnes pratiques du BTV', open: 'Ouvrir sur la fiche',
+        walls: 'Remparts : environ {0} km', towers: '{0} tours dans le modèle', stay: '{0} hébergements et {1} lieux de restauration recensés dans OpenStreetMap',
+        src: 'Noms et types : contributeurs d’OpenStreetMap. Modèle : illustratif.', wiki: 'Extrait de Wikipédia', wikiOther: 'Article de Wikipédia en {0}', lic: 'texte sous licence CC BY-SA 4.0', read: 'Lire l’article', wdsrc: 'Description courte : Wikidata', langs: { en: 'anglais', fr: 'français', es: 'espagnol', ar: 'arabe', pt: 'portugais', it: 'italien', de: 'allemand', ja: 'japonais', ko: 'coréen', ka: 'géorgien' }, grade: { Strong: 'Avérée', Medium: 'Prometteuse', Weak: 'Signal positif' },
+        kind: { town: 'Ville fortifiée', village: 'Village', castle: 'Château', gate: 'Porte de ville', church: 'Église', mosque: 'Mosquée', synagogue: 'Synagogue', worship: 'Lieu de culte', temple: 'Temple bouddhiste', shrine: 'Sanctuaire shinto', chapel: 'Chapelle', aqueduct: 'Aqueduc', museum: 'Musée', bookshop: 'Librairie', library: 'Bibliothèque', pillory: 'Pilori', viewpoint: 'Point de vue', tower: 'Tour', attraction: 'Monument ou site' } },
+  es: { places: 'Lugares', tour: 'Visita guiada', stop: 'Parada {0} de {1}', prev: '← Atrás', next: 'Siguiente →', end: 'Terminar la visita', close: 'Cerrar', practices: 'Buenas prácticas del BTV', open: 'Abrir en la ficha',
+        walls: 'Murallas: unos {0} km', towers: '{0} torres en el modelo', stay: '{0} alojamientos y {1} lugares para comer o beber registrados en OpenStreetMap',
+        src: 'Nombres y tipos: colaboradores de OpenStreetMap. Modelo: ilustrativo.', wiki: 'De Wikipedia', wikiOther: 'Artículo de Wikipedia en {0}', lic: 'texto bajo licencia CC BY-SA 4.0', read: 'Leer el artículo', wdsrc: 'Descripción breve: Wikidata', langs: { en: 'inglés', fr: 'francés', es: 'español', ar: 'árabe', pt: 'portugués', it: 'italiano', de: 'alemán', ja: 'japonés', ko: 'coreano', ka: 'georgiano' }, grade: { Strong: 'Probada', Medium: 'Prometedora', Weak: 'Señal positiva' },
+        kind: { town: 'Villa amurallada', village: 'Pueblo', castle: 'Castillo', gate: 'Puerta de la villa', church: 'Iglesia', mosque: 'Mezquita', synagogue: 'Sinagoga', worship: 'Lugar de culto', temple: 'Templo budista', shrine: 'Santuario sintoísta', chapel: 'Capilla', aqueduct: 'Acueducto', museum: 'Museo', bookshop: 'Librería', library: 'Biblioteca', pillory: 'Picota', viewpoint: 'Mirador', tower: 'Torre', attraction: 'Monumento o atractivo' } },
+  ar: { places: 'الأماكن', tour: 'جولة إرشادية', stop: 'المحطة {0} من {1}', prev: '→ رجوع', next: 'التالي ←', end: 'إنهاء الجولة', close: 'إغلاق', practices: 'الممارسات الجيدة في القرية', open: 'فتح في البطاقة',
+        walls: 'الأسوار: نحو {0} كم', towers: '{0} أبراج في النموذج', stay: '{0} أماكن إقامة و{1} أماكن للطعام أو الشراب مسجلة في OpenStreetMap',
+        src: 'الأسماء والأنواع: المساهمون في OpenStreetMap. النموذج: توضيحي.', wiki: 'من ويكيبيديا', wikiOther: 'مقالة ويكيبيديا باللغة {0}', lic: 'النص مرخّص بموجب CC BY-SA 4.0', read: 'قراءة المقالة', wdsrc: 'الوصف المختصر: ويكي بيانات', langs: { en: 'الإنجليزية', fr: 'الفرنسية', es: 'الإسبانية', ar: 'العربية', pt: 'البرتغالية', it: 'الإيطالية', de: 'الألمانية', ja: 'اليابانية', ko: 'الكورية', ka: 'الجورجية' }, grade: { Strong: 'مثبتة', Medium: 'واعدة', Weak: 'مؤشر إيجابي' },
+        kind: { town: 'بلدة مسوّرة', village: 'قرية', castle: 'قلعة', gate: 'بوابة البلدة', church: 'كنيسة', mosque: 'مسجد', synagogue: 'كنيس', worship: 'مكان عبادة', temple: 'معبد بوذي', shrine: 'ضريح شنتوي', chapel: 'كنيسة صغيرة', aqueduct: 'قناة مياه', museum: 'متحف', bookshop: 'مكتبة لبيع الكتب', library: 'مكتبة عامة', pillory: 'عمود التشهير', viewpoint: 'نقطة مشاهدة', tower: 'برج', attraction: 'معلم أو موقع جذب' } },
+};
+const LANG = PSTR[q.get('lang')] ? q.get('lang') : 'en', PT = PSTR[LANG], fmt = (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[i]);
+const $ = id => document.getElementById(id), reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// a hero landmark can raise the ground for labels, tour cameras and the line-of-sight test (AlUla's castle rock, 19 Nov 2026):
+// lift [x, y, r0, r1, h] = full height h within r0 of (x, y), none beyond r1
+const LIFT = (D.lmk && D.lmk.lift) || [];
+const groundAt = (x, z) => { const g = gh(x, -z); let h = g; for (const [lx, ly, r0, r1, lh] of LIFT) { const d = Math.hypot(x - lx, -z - ly); if (d < r1) h = Math.max(h, g + lh * Math.min(1, (r1 - d) / (r1 - r0))); } return h; };   // three.js z is minus north
+const M = { btv: D.btv };
+const SLUG = slug;
+const host = (() => { try { return parent !== window && parent.m3dHost ? parent.m3dHost : null; } catch (e) { return null; } })();
+const hostPrac = () => { try { return host ? host.practices(M.btv) : []; } catch (e) { return []; } };
+function hidden(from, to) {   // a hill between the camera and a point: sampled along the line on the height map
+  const d = from.distanceTo(to), n = Math.min(40, Math.max(8, Math.round(d / 25)));
+  for (let i = 1; i < n; i++) { const k = i / n, x = from.x + (to.x - from.x) * k, y = from.y + (to.y - from.y) * k, z = from.z + (to.z - from.z) * k; if (y < groundAt(x, z) - 1) return true; }
+  return false;
+}
+const MAJOR = new Set(['castle', 'gate', 'church', 'mosque', 'synagogue', 'worship', 'temple', 'shrine', 'aqueduct', 'museum', 'bookshop', 'town', 'village']);
+const KCOL = { castle: '#d8b46a', gate: '#d8b46a', tower: '#b59a6a', church: '#e6e1d6', mosque: '#e6e1d6', synagogue: '#e6e1d6', worship: '#e6e1d6', temple: '#e6e1d6', shrine: '#e0b8a0', chapel: '#cfc8b8', aqueduct: '#9fb8c8', museum: '#9fd0b0', bookshop: '#e7a0b8', library: '#e7a0b8', pillory: '#bbb', viewpoint: '#8fc1f0', attraction: '#bbb' };
+let POI = null, poiOn = true, tourI = -1, fly = null, poiEls = [], ground = [], occT = 0;
+// a place's name: names in Latin script stay as written (proper names, as the Explorer keeps BTV names); names in other scripts (Japanese,
+// Georgian ...) in the interface language where OpenStreetMap gives one (name:en etc.), else English, else as written (16 Nov 2026)
+const LATIN = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]*$/u;
+const dn = p => !p ? '' : LATIN.test(p.name) || (LANG === 'ar' && /[؀-ۿ]/.test(p.name)) ? p.name : ((p.names || {})[LANG] || (p.names || {}).en || p.name);   // an Arabic name stays Arabic in the Arabic interface (19 Nov 2026)
+const orig = p => p && dn(p) !== p.name ? `<div class="on" dir="auto">${esc3(p.name)}</div>` : '';
+const esc3 = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function initPois(root) {
+  POI = await m3dGet(`${SLUG}.pois.json`, 'json').catch(() => null);
+  if (!POI || !POI.pois) { if (window.m3dFilm) m3dFilm.ready = true; return; }
+  
+  const box = $('pois');
+  for (const p of POI.pois) {
+    p.pos = new THREE.Vector3(p.x, groundAt(p.x, -p.y) + (MAJOR.has(p.kind) ? 14 : 8), -p.y);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'poi' + (MAJOR.has(p.kind) ? '' : ' minor');
+    b.style.setProperty('--k', KCOL[p.kind] || '#ccc'); b.innerHTML = `<span>${esc3(dn(p))}</span><i></i>`; b.title = `${dn(p)} · ${PT.kind[p.kind] || ''}`;
+    b.onclick = () => showPlace(p); box.appendChild(b); poiEls.push([p, b]);
+  }
+  for (const s of POI.tour || []) s.pos = new THREE.Vector3(s.x, groundAt(s.x, -s.y), -s.y);
+  $('poiGrp').hidden = false; $('poiBtn').textContent = PT.places;
+  $('poiBtn').onclick = e => { poiOn = !poiOn; e.currentTarget.setAttribute('aria-pressed', poiOn); box.hidden = !poiOn; };
+  if (window.m3dFilm) m3dFilm.ready = true;
+  if ((POI.tour || []).length) { const t = $('tourBtn'); t.hidden = false; t.textContent = PT.tour; t.onclick = () => tourGo(0); }
+}
+function pracHTML(ids) {
+  const all = hostPrac(), list = ids && ids.length ? all.filter(p => ids.includes(p.id)) : [];
+  if (!list.length) return '';
+  return `<p class="k" style="margin-top:10px">${esc3(PT.practices)}</p>` + list.map(p => `<button type="button" class="pr" data-id="${p.id}" style="--g:${p.col}">${esc3(p.title)}<small>${esc3(PT.grade[p.strength] || '')} · ${esc3(PT.open)} ↗</small></button>`).join('');
+}
+function bindPanel() {
+  const P = $('panel');
+  P.querySelectorAll('.pr').forEach(b => b.onclick = () => { parent.postMessage({ type: 'm3d-practice', id: +b.dataset.id }, '*'); });
+  const x = P.querySelector('.x'); if (x) x.onclick = () => { P.hidden = true; tourI = -1; poiEls.forEach(([, b]) => b.classList.remove('sel')); };
+  const pv = P.querySelector('[data-go=prev]'), nx = P.querySelector('[data-go=next]');
+  if (pv) pv.onclick = () => tourGo(tourI - 1);
+  if (nx) nx.onclick = () => { if (tourI < POI.tour.length - 1) tourGo(tourI + 1); else { P.hidden = true; tourI = -1; } };
+}
+// Wikipedia summary fetched live (7 Nov 2026): the page stores only the article titles; text, licence line and link come with each view.
+// Only an article in the interface language is quoted (first two sentences, at most about 420 characters); where Wikipedia has the
+// place only in other languages, the panel links to those articles instead of showing their text (Jost, 7 Nov 2026).
+const wikiCache = new Map();
+function wikiBlock(p) {
+  if (!p || !p.wd) return '';
+  const d = p.desc ? (p.desc[LANG] || '') : '';   // interface language only (Jost, 7 Nov 2026: no text in another language)
+  return (d ? `<div class="wd">${esc3(d)}</div>` : '') + `<div class="wk" data-wk="${esc3(p.name)}" hidden></div>`;
+}
+async function wikiFill(p) {
+  const box = $('panel').querySelector('.wk'); if (!box || !p || !p.wiki) return;
+  const url = l => `https://${l}.wikipedia.org/wiki/${encodeURIComponent(p.wiki[l].replace(/ /g, '_'))}`;
+  const links = () => { const ks = Object.keys(p.wiki).filter(l => l !== LANG), o = ks.includes('en') ? ['en'] : ks.slice(-1); if (!o.length || box.dataset.wk !== p.name) return;   // one link: English, else the local article
+    box.innerHTML = `<small>${o.map(l => `<a href="${url(l)}" target="_blank" rel="noopener">${esc3(fmt(PT.wikiOther, PT.langs[l] || l))} ↗</a>`).join(' · ')}</small>`; box.hidden = false; };
+  const order = p.wiki[LANG] ? [LANG] : [];
+  if (!order.length) return links();
+  for (const l of order) {
+    const key = l + ':' + p.wiki[l];
+    let j = wikiCache.get(key);
+    if (j === undefined) { j = await fetch(`https://${l}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(p.wiki[l].replace(/ /g, '_'))}`).then(r => r.ok ? r.json() : null).catch(() => null); wikiCache.set(key, j); }
+    if (!j || !j.extract || j.type === 'disambiguation') continue;
+    if (box.dataset.wk !== p.name || !box.isConnected) return;   // the panel moved on meanwhile
+    let t = j.extract.replace(/\s+/g, ' ').trim(); const sent = t.match(/[^.!?。]+[.!?。]+(\s|$)/g) || [t]; t = sent.slice(0, 2).join('').trim();
+    if (t.length > 420) t = t.slice(0, 410).replace(/\s\S*$/, '') + ' …';
+    box.innerHTML = `<p lang="${l}" dir="auto">${esc3(t)}</p><small>${esc3(PT.wiki)} · ${esc3(PT.lic)} · <a href="${url(l)}" target="_blank" rel="noopener">${esc3(PT.read)} ↗</a></small>`;
+    box.hidden = false; return;
+  }
+  links();   // the article could not be read: offer the links
+}
+const poiByName = n => POI && POI.pois.find(p => p.name === n);
+function showPlace(p) {
+  tourI = -1; poiEls.forEach(([q, b]) => b.classList.toggle('sel', q === p));
+  const P = $('panel'); P.hidden = false;
+  P.innerHTML = `<button type="button" class="x" aria-label="${esc3(PT.close)}">✕</button><div class="k">${esc3(PT.kind[p.kind] || '')}</div><h2>${esc3(dn(p))}</h2>${orig(p)}${wikiBlock(p)}<div class="src">${esc3(PT.src)}${p.desc && p.desc[LANG] ? ' ' + esc3(PT.wdsrc) + '.' : ''}</div>`;
+  bindPanel(); wikiFill(p); flyTo(p.pos.clone().setY(p.pos.y - 8), null);
+}
+function facts(s) {
+  const c = POI.counts || {}, out = [];
+  for (const f of s.facts || []) {
+    if (f === 'walls' && c.walls_m) out.push(fmt(PT.walls, (c.walls_m / 1000).toLocaleString(LANG, { maximumFractionDigits: 1 })));
+    if (f === 'towers' && c.towers) out.push(fmt(PT.towers, c.towers));
+    if (f === 'stay' && (c.stay || c.eat)) out.push(fmt(PT.stay, c.stay || 0, c.eat || 0));
+  }
+  return out.map(t => `<p>${esc3(t)}</p>`).join('');
+}
+function tourGo(i) {
+  const T_ = POI.tour; if (i < 0 || i >= T_.length) return; tourI = i; const s = T_[i];
+  poiEls.forEach(([q, b]) => b.classList.toggle('sel', q.name === s.name));
+  const P = $('panel'); P.hidden = false;
+  P.innerHTML = `<button type="button" class="x" aria-label="${esc3(PT.close)}">✕</button><div class="k">${esc3(fmt(PT.stop, i + 1, T_.length))} · ${esc3(PT.kind[s.kind] || '')}</div><h2>${esc3(dn(poiByName(s.name)) || s.name)}</h2>${orig(poiByName(s.name))}${wikiBlock(poiByName(s.name))}${facts(s)}${pracHTML(s.practices)}
+    <div class="nav"><button type="button" data-go="prev" ${i ? '' : 'disabled'}>${esc3(PT.prev)}</button><button type="button" data-go="next">${esc3(i < T_.length - 1 ? PT.next : PT.end)}</button></div><div class="src">${esc3(PT.src)}${((poiByName(s.name) || {}).desc || {})[LANG] ? ' ' + esc3(PT.wdsrc) + '.' : ''}</div>`;
+  bindPanel(); wikiFill(poiByName(s.name));
+  const tgt = s.pos.clone().setY(s.pos.y + 6), cam = new THREE.Vector3(s.cam[0], groundAt(s.cam[0], -s.cam[2]) + s.cam[1], -s.cam[2]);
+  flyTo(tgt, fitTall(tgt, cam));
+}
+function flyTo(tgt, cam) {   // eased move of target and camera; a drag stops it
+  controls.autoRotate = false;
+  const t0_ = controls.target.clone(), c0 = camera.position.clone();
+  const c1 = cam || c0.clone().sub(t0_).setLength(Math.min(260, c0.distanceTo(t0_))).add(tgt);
+  if (reduceMotion) { controls.target.copy(tgt); camera.position.copy(c1); return; }
+  fly = { t0_, c0, tgt, c1, s: performance.now(), d: 2200 };
+}
+controls.addEventListener('start', () => { fly = null; });
+function updatePois() {
+  if (fly) {
+    const k = Math.min(1, (performance.now() - fly.s) / fly.d), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    controls.target.lerpVectors(fly.t0_, fly.tgt, e); camera.position.lerpVectors(fly.c0, fly.c1, e);
+    if (k >= 1) fly = null;
+  }
+  if (!poiOn || !poiEls.length) return;
+  const w = innerWidth, h = innerHeight, v = new THREE.Vector3(), occ = (++occT % 12) === 0, placed = [];
+  const topB = $('top').getBoundingClientRect().bottom + 4, botT = $('bottom').getBoundingClientRect().top - 4, pan = $('panel').hidden ? null : $('panel').getBoundingClientRect();   // labels stay clear of the bars and the panel (21 Nov 2026)
+  for (const [p, b] of poiEls) {   // in rank order (build_pois.py sorts castles, gates and churches first): a label that would overlap one already placed waits
+    v.copy(p.pos).project(camera); const d = camera.position.distanceTo(p.pos);
+    const near = MAJOR.has(p.kind) ? d < 1600 : d < 420;
+    let show = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && near;
+    if (show && occ) {   // hidden behind a hill or a building: checked every few frames
+      b.dataset.occ = hidden(camera.position, p.pos) ? '1' : '';
+    }
+    show = show && (!b.dataset.occ || b.classList.contains('sel'));
+    const sx = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h;
+    if (show) {
+      const bw = b._w || (b._w = Math.min(230, dn(p).length * 6.6 + 20)), r = [sx - bw / 2 - 3, sy - 38, sx + bw / 2 + 3, sy - 14];
+      if (r[1] < topB || sy > botT || (pan && sx > pan.left - 6 && sx < pan.right + 6 && sy - 38 < pan.bottom && sy > pan.top)) show = false;
+      else if (!b.classList.contains('sel') && placed.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) show = false; else placed.push(r);
+      const sh = Math.max(0, 6 - r[0]) - Math.max(0, r[2] - (w - 6)), sp = b.firstElementChild; if (sp) sp.style.transform = sh ? `translateX(${sh}px)` : '';   // a label at the edge slides in; its pin stays on the place
+    }
+    b.style.display = show ? '' : 'none';
+    if (show) b.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
+  }
+}
+await initPois(null);
+
+const CAM0 = camera.position.clone(), TGT0 = controls.target.clone();
+document.getElementById('resetBtn').textContent = T.reset;
+document.getElementById('resetBtn').onclick = () => { fly = null; camera.position.copy(CAM0); controls.target.copy(TGT0); controls.update(); };
+controls.autoRotate = !reduceMotion && !q.has('cam'); controls.autoRotateSpeed = 0.35; controls.addEventListener('start', () => { controls.autoRotate = false; });
+addEventListener('keydown', e => { if (e.key === 'Escape' && parent !== window) parent.postMessage({ type: 'm3d-close' }, '*'); });
+applyMood(MOODS.day); if (LOOK.on) LOOK.sky();
+const RP = new THREE.RenderPipeline(renderer), scenePass = TSL.pass(scene, camera, { samples: LOOK.on && LOOK.PERF.aa === 'msaa' && !PHONE ? 4 : 0 });   // soft contact shading, then the grade, then tone mapping
+scenePass.setMRT(TSL.mrt({ output: TSL.output, normal: TSL.normalView }));
+const sCol = scenePass.getTextureNode('output'), sNor = scenePass.getTextureNode('normal'), sDep = scenePass.getTextureNode('depth');
+const GRADE = DRY >= 0.7 ? { sat: 0.96, gain: [1.03, 1.0, 0.94] } : TROP ? { sat: 1.08, gain: [0.98, 1.02, 0.98] } : COLD ? { sat: 1.0, gain: [0.97, 1.0, 1.04] } : { sat: 1.05, gain: [1.01, 1.0, 0.98] };
+const G_SAT = TSL.uniform(GRADE.sat), G_GAIN = TSL.uniform(new THREE.Vector3(...GRADE.gain)), G_VIG = TSL.uniform(0.2); let aoN = null;
+function buildOut(useAO) {   // colour grade per climate and a soft vignette, before tone mapping (18 Nov 2026)
+  let c = sCol.rgb;
+  if (useAO) { if (!aoN) { aoN = gtao(sDep, sNor, camera); if (LOOK.on && LOOK.PERF.ao === 'half') aoN.resolutionScale = 0.5; aoN.radius.value = 6; aoN.distanceExponent.value = 1.4; aoN.thickness.value = 2; aoN.scale.value = 1.2; } c = c.mul(TSL.mix(TSL.float(1), aoN.getTextureNode().r, 0.85)); }
+  if (LOOK.on && LOOK.PERF.bloom && !PHONE) c = c.add(LOOK.bloomOf(sCol).rgb);   // light bloom
+  const l = TSL.dot(c, TSL.vec3(0.2126, 0.7152, 0.0722)); c = TSL.mix(TSL.vec3(l), c, G_SAT).mul(G_GAIN);
+  c = c.mul(TSL.float(1).sub(G_VIG.mul(TSL.smoothstep(0.35, 0.85, TSL.distance(TSL.screenUV, TSL.vec2(0.5))))));
+  return LOOK.on ? LOOK.final(TSL.vec4(c, sCol.a)) : TSL.vec4(c, sCol.a);
+}
+RP.outputNode = buildOut(!PHONE && !(LOOK.on && LOOK.PERF.ao === 'off'));
+const ao = { on: !PHONE && !(LOOK.on && LOOK.PERF.ao === 'off'), get enabled() { return this.on; }, set enabled(v) { if (v === this.on) return; this.on = v; RP.outputNode = buildOut(v); RP.needsUpdate = true; } };   // the frame-rate check switches it off as before
+if (PHONE) quality.low = true;
+const composer = { render: () => RP.render(), setSize() {} };   // the pipeline follows the renderer's size
+// ---------- hero landmark (Blender, 19 Nov 2026; tools/model3d/landmarks): heights in the file are above the local ground, so every vertex
+// is draped on this village's own terrain; parts are merged by material into one mesh each. The village stands without it if it fails.
+let nLmk = 0;
+if (D.lmk) {
+  try {
+    const [{ GLTFLoader }, buf] = await (LMK_PRE || Promise.all([import('three/addons/loaders/GLTFLoader.js'), m3dGet(D.lmk.file, 'buf')]));
+    const gl = await new GLTFLoader().parseAsync(buf, ''); gl.scene.updateMatrixWorld(true);
+    const byMat = new Map();
+    gl.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld), p = g.attributes.position;
+      if (/^rigid/.test(o.name)) { const w = new THREE.Vector3(); o.getWorldPosition(w); const h0 = gh(w.x, -w.z); for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + h0); }   // a theatre stands level at its orchestra
+      else for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + gh(p.getX(i), -p.getZ(i)));
+      g.computeVertexNormals();   // files carry no normals: flat normals per triangle, after draping
+      const k = o.material.name; if (!byMat.has(k)) byMat.set(k, { c: o.material.color.clone(), gs: [] }); byMat.get(k).gs.push(g);
+    });
+    for (const [, { c, gs }] of byMat) {
+      const n = gs.reduce((a, g) => a + g.attributes.position.array.length, 0), pos = new Float32Array(n), nor = new Float32Array(n); let o = 0;
+      for (const g of gs) { pos.set(g.attributes.position.array, o); nor.set(g.attributes.normal.array, o); o += g.attributes.position.array.length; }   // typed copies: a spread of a large town overflows
+      const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); mg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      const m = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, flatShading: true }));
+      m.castShadow = m.receiveShadow = true; scene.add(m); nLmk += m.geometry.attributes.position.count / 3; releaseCPU(mg);
+    }
+  } catch (e) { console.warn('landmark not loaded', e); }
+}
+await breathe(97);
+{ // textures go to the graphics card one by one before the first frame, so that frame has only the geometry left to send (21 Nov 2026)
+  const tx = new Set(); scene.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) for (const k of ['map', 'alphaMap', 'emissiveMap', 'normalMap']) if (m[k] && m[k].isTexture) tx.add(m[k]); });
+  for (const t of tx) { try { renderer.initTexture(t); } catch (_) {} if (busy()) await breathe(98); }
+}
+try { await renderer.compileAsync(scene, camera); } catch (_) {}   // shaders compile in the background where the device can
+{ // the scene goes to the graphics card in a few batches of about 300,000 points, each in its own frame behind the progress line, so no
+  // single frame carries the whole upload (21 Nov 2026: the first frame froze the page for 2-3 s on a slow phone). Lights stay in place
+  // (a light added later recompiles every material) and shadows are drawn once at the end: one render per part cost Siwa 9 s on a slow phone.
+  const kids = scene.children.filter(k => k.isMesh || k.isPoints || k.isGroup); for (const k of kids) scene.remove(k);
+  const pts = o => { let n = 0; o.traverse(m => { const p = m.geometry && m.geometry.attributes.position; if (p) n += p.count + (m.isInstancedMesh ? m.count * 4 : 0); }); return n; };
+  const sm = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; let load = 0;
+  for (let i = 0; i < kids.length; i++) { scene.add(kids[i]); load += pts(kids[i]); if (load > 300000 || i === kids.length - 1) { try { renderer.render(scene, camera); } catch (_) {} load = 0; await breathe(99); } }
+  renderer.shadowMap.autoUpdate = sm; renderer.shadowMap.needsUpdate = true;
+}
+try { composer.render(); } catch (_) {} await breathe(99);
+{ try { composer.render(); } catch (_) {} const L = releaseCPU.list || [], E = a => { a.array = new a.array.constructor(0); }; for (const g of L) { for (const a of Object.values(g.attributes)) E(a); if (g.index) E(g.index); }   /* an empty array of the same type: the renderer reads the number type at each draw */ window.m3dReleased = L.length; releaseCPU.list = []; }   // every pass has drawn each mesh once   // the effect passes compile behind the progress line too, not in the first visible frame
+const tBuild = performance.now();
+document.getElementById('load').remove();
+document.getElementById('hud').hidden = !q.has('debug');   // figures for development only
+if (q.has('debug')) window.__dbg = { renderer, scene, camera, STAGES, composer };   // development only: draw counts and scene contents for checks (21 Nov 2026)
+document.getElementById('title').textContent = D.btv; document.getElementById('title').insertAdjacentHTML('beforeend', '<small></small>'); document.getElementById('title').querySelector('small').textContent = `${q.get('c') || D.country} · ${T.pilot}`;
+document.title = `${D.btv} · ${T.pilot} (new engine with the look: ${window.m3dBackend}, ${LOOK.TIER})`; document.getElementById('note').innerHTML = T.note.replace(/<\/b>\s*/, '</b> <span class="more">') + '</span>';
+document.getElementById('note').onclick = e => { if (!e.target.closest('a')) { e.currentTarget.classList.toggle('open'); document.getElementById('bottom').classList.toggle('open', e.currentTarget.classList.contains('open')); } };   // phones: tap to read the whole note and credit
+function machineBy() {   // who traced the outlines: Microsoft, Google or both (Google Open Buildings since 19 Nov 2026)
+  const g = (D.bsrc && D.bsrc.google) || 0, m = ((D.bsrc && D.bsrc.machine) || 0) - g, AND = { en: ' and ', fr: ' et ', es: ' y ', ar: ' و' }[LANG] || ' and ';
+  return g && m ? 'Google' + AND + 'Microsoft' : g ? 'Google' : 'Microsoft';
+}
+if (D.bsrc && D.bsrc.machine) {   // share of buildings from machine-mapped outlines (17 Nov 2026, Jost)
+  const tot = D.bsrc.osm + D.bsrc.machine, nf = n => n.toLocaleString(LANG === 'ar' ? 'ar' : LANG), sh = Math.round(100 * D.bsrc.machine / tot);
+  const m = document.createElement('div'); m.className = 'mach'; m.textContent = T.machine.replace('{0}', nf(D.bsrc.machine)).replace('{1}', nf(tot)).replace('{2}', nf(sh)).replace('{3}', machineBy());
+  document.getElementById('note').appendChild(m);
+}
+document.getElementById('sub').textContent = 'Style: ' + S.label;
+document.getElementById('credit').textContent = D.credit;
+const fmtN = n => n.toLocaleString('en-GB');
+const statsEl = document.getElementById('stats');
+let fps = 0, frames = 0, tf = performance.now();
+function stats() {
+  statsEl.innerHTML = [['Downloaded', `${fmtN(Math.round(bytes / 1024))} KB of data (about ${fmtN(Math.round(bytes / 1024 / 2.1))} KB compressed)`],
+    ['Generated in', `${fmtN(Math.round(tBuild - tFetch))} ms`], ['Buildings', `${fmtN(nB)} (${nLand} temples, shrines and halls)`], ['Ground cover', `${fmtN(nShrub)} shrubs, ${fmtN(nStone)} stones; land cover ${LCN ? 'ESA WorldCover' : 'none'}, climate ${KG || 'unknown'}`], ['Trees', fmtN(spots.length) + ` (${fmtN(lcTrees)} from land cover, ${fmtN(ced.length)} cedars, ${fmtN(GARDEN.length)} in gardens)`],
+    ['Frame rate', fps ? fps + ' fps' + (quality.low ? ' (contact shading off on this device)' : '') : '…']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+}
+stats();
+window.procInfo = () => ({ tier: LOOK.TIER, backend: window.m3dBackend, bytes, genMs: Math.round(tBuild - tFetch), buildings: nB, landmarks: nLand, heroTris: nLmk,trees: spots.length, noTower: nNoTower, lake: !!(D.sea && D.sea.mask), water: !!SEA_SHOWN, waterSkin: skinTris, still: STILL.length, waterRows: WF.length, lcTrees, shrubs: nShrub, stones: nStone, climate: KG, fps, aoOff: !!quality.low });
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; setFov(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+const qt = []; let qLast = 0, qDone = false;
+if (q.has('badge')) {
+  const bd = document.createElement('div'); bd.id = 'tbadge'; bd.setAttribute('aria-hidden', 'true');
+  bd.style.cssText = 'position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:60;font:12px/1.4 system-ui,sans-serif;background:rgba(0,0,0,.62);color:#fff;padding:3px 10px;border-radius:999px;pointer-events:none;white-space:nowrap';
+  document.body.appendChild(bd);
+  const tick = () => { bd.textContent = window.m3dBackend + ' · ' + LOOK.TIER + ' · ' + fps + ' fps' + (quality.low ? ' · shading off' : ''); }; tick(); setInterval(tick, 1000);
+}
+function quality(now) {
+  if (qDone) return; if (qLast) qt.push(now - qLast); qLast = now;
+  if (qt.length >= 90) { const s = qt.slice(20).sort((a, b) => a - b), med = s[s.length >> 1]; qDone = (quality.n = (quality.n || 0) + 1) >= 2; qt.length = 0; if (med > 22) { if (LOOK.on) LOOK.PERF.bloom = false; ao.enabled = false; quality.low = true; } }
+}
+renderer.setAnimationLoop(() => {
+  quality(performance.now());
+  const tt = performance.now() / 1000; time.value = tt; controls.update();
+  for (const m of mists) { m.position.x += Math.sin(tt * 0.05 + m.userData.v) * 0.04 * m.userData.v; const d = m.position.distanceTo(camera.position); m.material.opacity = 0.2 * MOOD.mist * Math.min(1, Math.max(0, (d - 250) / 450)) * Math.min(1, Math.max(0, (2200 - d) / 900)); }   // seen from afar or from high above, mist read as grey smears (Saas-Fee)   // mist reads from afar only: up close it would wash out what it covers
+  pollen.position.copy(controls.target); pollen.position.y += 20; pollen.rotation.y = tt * 0.01;
+  if (SKIN && !reduceMotion) SKIN.normalMap.offset.set(tt * 0.006, tt * 0.004);   // ripples drift slowly
+  updatePois();
+  composer.render();
+  frames++; const now = performance.now(); if (now - tf > 1000) { fps = Math.round(frames * 1000 / (now - tf)); frames = 0; tf = now; stats(); }
+});
+</script>
+</body>
+</html>
