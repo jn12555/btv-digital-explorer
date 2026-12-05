@@ -72,15 +72,15 @@
 <!-- the import map comes before every modulepreload (19 Nov 2026): a preload served from the cache, as on the second 3D view of a visit,
      starts module loading before a later import map is read, so the map was ignored and "three" could not be resolved (black screen) -->
 <script>try { if (window.top !== window) document.documentElement.classList.add('framed'); } catch (_) { document.documentElement.classList.add('framed'); }</script>
-<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js", "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js", "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }</script>
+<script type="importmap">{ "imports": { "three": "../vendor/three@0.187.0/build/three.webgpu.js", "three/webgpu": "../vendor/three@0.187.0/build/three.webgpu.js", "three/tsl": "../vendor/three@0.187.0/build/three.tsl.js", "three/addons/": "../vendor/three@0.187.0/examples/jsm/" } }</script>
 <!-- faster start on slow connections (16 Nov 2026, measured over a roaming hotspot): every three.js module is requested at once instead of in two
      waves, and the village data starts downloading before the modules have arrived; online the encrypted copy is fetched directly -->
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js" crossorigin>
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js" crossorigin>
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js" crossorigin>
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/controls/OrbitControls.js" crossorigin>
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/objects/SkyMesh.js" crossorigin>
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/tsl/display/GTAONode.js" crossorigin>
+<link rel="modulepreload" href="../vendor/three@0.187.0/build/three.webgpu.js" crossorigin>
+<link rel="modulepreload" href="../vendor/three@0.187.0/build/three.core.js" crossorigin>
+<link rel="modulepreload" href="../vendor/three@0.187.0/build/three.tsl.js" crossorigin>
+<link rel="modulepreload" href="../vendor/three@0.187.0/examples/jsm/controls/OrbitControls.js" crossorigin>
+<link rel="modulepreload" href="../vendor/three@0.187.0/examples/jsm/objects/SkyMesh.js" crossorigin>
+<link rel="modulepreload" href="../vendor/three@0.187.0/examples/jsm/tsl/display/GTAONode.js" crossorigin>
 <script>window.m3dPre = (() => { const s = (new URLSearchParams(location.search).get('m') || 'asuka').replace(/[^a-z0-9-]/g, ''), gh = /\.github\.io$/.test(location.hostname);
   const f = n => fetch(gh ? '/btv-explorer-models/' + n + '.enc' : n).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
   return { gh, files: { [s + '.proc.json']: f(s + '.proc.json'), [s + '.pois.json']: f(s + '.pois.json') } }; })();</script>
@@ -102,7 +102,7 @@
   if (!gl) show(S.nogl, '');
   // the first clear message stays (no WebGL, no village file); a module that fails to load names the library host
   addEventListener('error', e => { if (!document.getElementById('load') || window.m3dFailed) return; const t = e.target, mod = t && ((t.tagName === 'SCRIPT' && t.type === 'module') || (t.tagName === 'LINK' && t.rel === 'modulepreload'));
-    show(S.fail, mod ? 'the 3D library could not be downloaded (cdn.jsdelivr.net)' : (e.message || (t && t.src ? 'could not load ' + t.src.split('/').slice(-2).join('/') : 'error')) + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); }, true);
+    show(S.fail, mod ? 'the 3D library could not be loaded' : (e.message || (t && t.src ? 'could not load ' + t.src.split('/').slice(-2).join('/') : 'error')) + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); }, true);
   addEventListener('unhandledrejection', e => { if (document.getElementById('load') && !window.m3dFailed) show(S.fail, String((e.reason && (e.reason.message || e.reason)) || 'error').slice(0, 200)); });
   setTimeout(() => { if (document.getElementById('load') && !window.m3dFailed) { more.textContent = S.slow + ' (' + txt.textContent + ') ' + S.hint; more.className = 'on'; } }, 30000);
 })();
