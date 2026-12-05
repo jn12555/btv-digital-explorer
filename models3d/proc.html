@@ -197,6 +197,11 @@ function hAt(T, x, y) {   // x east, y north, metres; bilinear
   return (g(ix, iy) * (1 - u) + g(ix + 1, iy) * u) * (1 - v) + (g(ix, iy + 1) * (1 - u) + g(ix + 1, iy + 1) * u) * v;
 }
 const gh = (x, y) => hAt(TN, x, y);
+function ghMin(x, y, r) {   // lowest detailed ground within r metres (square): a horizon vertex sunk to this keeps every horizon triangle under the detailed ground, even across a narrow valley (5 Dec 2026: at Leymebamba it stood over the river)
+  const s = TN.size, n = TN.n, d = s / (n - 1), i0 = Math.max(0, Math.floor((x - r + s / 2) / d)), i1 = Math.min(n - 1, Math.ceil((x + r + s / 2) / d)), j0 = Math.max(0, Math.floor((s / 2 - y - r) / d)), j1 = Math.min(n - 1, Math.ceil((s / 2 - y + r) / d));
+  let m = Infinity; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const v = TN.a[j * n + i]; if (v < m) m = v; }
+  return m / 10 + TN.base - BASE;
+}
 
 await breathe(4);
 // ---------- scene ----------
@@ -303,7 +308,7 @@ const gtex = new THREE.CanvasTexture(cv); gtex.colorSpace = THREE.SRGBColorSpace
 function terrainMesh(T, mat, sink, adj) {
   const g = new THREE.PlaneGeometry(T.size, T.size, T.n - 1, T.n - 1); g.rotateX(-Math.PI / 2);
   const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = -p.getZ(i); let h = T.a[i] / 10 + T.base - BASE; if (sink && Math.abs(x) < TN.size / 2 - 40 && Math.abs(y) < TN.size / 2 - 40) h = Math.min(h, gh(x, y)) - 6; if (adj) h = adj(x, y, h); p.setY(i, h); }
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = -p.getZ(i); let h = T.a[i] / 10 + T.base - BASE; if (sink && Math.abs(x) < TN.size / 2 - 40 && Math.abs(y) < TN.size / 2 - 40) h = Math.min(h, ghMin(x, y, T.size / (T.n - 1))) - 6; if (adj) h = adj(x, y, h); p.setY(i, h); }
   g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m;
 }
 function waveSlopes(N) {   // x and y slopes of a wave field, scaled to -1..1; no draw from the village's random sequence
